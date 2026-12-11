@@ -25,6 +25,7 @@
     ':20px;z-index:2147483000;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
 
   var panel = document.createElement('div');
+  panel.id = 'waachat-widget-panel';
   panel.style.cssText =
     'display:none;width:380px;max-width:calc(100vw - 24px);height:580px;max-height:calc(100vh - 96px);' +
     'margin-bottom:12px;border-radius:16px;overflow:hidden;box-shadow:0 20px 50px rgba(15,23,42,.22);' +
@@ -55,6 +56,9 @@
    *   懒加载后，未点开客服的访客不会产生任何会话；点开过一次后 iframe 常驻，
    *   收起窗口时仍能收到未读角标。
    */
+  var greetingSent = false;
+  var iframeReady = false;
+
   function ensureIframe() {
     if (iframe) return;
     // 每次创建时重新读一次 data-token：宿主站点可以定时刷新令牌（JWT 有有效期），
@@ -63,7 +67,37 @@
     iframe.src = buildChatUrl(liveToken());
     iframe.style.cssText = 'width:100%;height:100%;border:0;display:block;';
     iframe.allow = 'clipboard-read; clipboard-write';
+    iframeReady = false;
+    iframe.addEventListener('load', function () {
+      iframeReady = true;
+      postGreeting();
+    });
     panel.appendChild(iframe);
+  }
+
+  /**
+   * 把自动问候语转发给聊天窗口。
+   * ⚠️ 必须等 iframe 里的聊天页真正挂载完（load 事件 / 聊天页主动 postMessage 'ready'）
+   * 才能发 —— 往还没加载完的窗口发会被丢掉，而这里一旦发过就置 greetingSent，
+   * 会导致问候语永远送不到。
+   */
+  function postGreeting(force) {
+    if (!iframeReady || !pendingGreeting || !iframe || !iframe.contentWindow) return;
+    if (greetingSent && !force) return;
+    try {
+      iframe.contentWindow.postMessage(
+        {
+          source: 'waachat-host',
+          type: 'greeting',
+          agentName: pendingGreeting.agentName,
+          message: pendingGreeting.message,
+        },
+        '*',
+      );
+      greetingSent = true;
+    } catch (e) {
+      /* ignore */
+    }
   }
 
   // ------------------------------------------------------------------
@@ -152,6 +186,7 @@
             lsSet(vtKey, json.data.visitorToken);
           }
           if (!streamStarted) startVisitorStream();
+          if (event === 'pageview') loadTriggers();
         })
         .catch(function () {
           /* 静默失败，不影响宿主页面 */
@@ -184,6 +219,119 @@
   window.addEventListener('popstate', function () {
     window.setTimeout(trackPageview, 0);
   });
+
+  // ------------------------------------------------------------------
+  // 自动问候与触发器（V1.5 批次 2）
+  //   load = 进站/进页面后延迟 N 秒；page = 只在命中页面的规则上触发；
+  //   exit = 鼠标移向浏览器顶部（离开意图）时触发
+  // 展示前必须向服务端原子认领（/api/chat/triggers/fire），多标签页只会展示一次。
+  // ------------------------------------------------------------------
+  var pendingGreeting = null;
+  var handledRules = {};
+  var exitRules = [];
+  var exitListenerAdded = false;
+
+  function enc(v) {
+    return encodeURIComponent(v == null ? '' : v);
+  }
+
+  function loadTriggers() {
+    if (!window.fetch) return;
+    var url =
+      baseUrl +
+      '/api/chat/triggers?siteKey=' +
+      enc(siteKey) +
+      '&visitorToken=' +
+      enc(visitorToken()) +
+      '&sessionKey=' +
+      enc(sessionKey) +
+      '&pageUrl=' +
+      enc(window.location.href) +
+      (liveToken() ? '&token=' + enc(liveToken()) : '');
+    window
+      .fetch(url)
+      .then(function (r) {
+        return r.json();
+      })
+      .then(function (json) {
+        if (!json || !json.ok || !json.data) return;
+        (json.data.rules || []).forEach(scheduleRule);
+      })
+      .catch(function () {
+        /* 静默失败，不影响宿主页面 */
+      });
+  }
+
+  function scheduleRule(rule) {
+    if (!rule || handledRules[rule.id]) return;
+    handledRules[rule.id] = true;
+    if (rule.event === 'exit') {
+      exitRules.push(rule);
+      ensureExitListener();
+      return;
+    }
+    var delay = Math.max(0, Number(rule.delaySec) || 0) * 1000;
+    window.setTimeout(function () {
+      showRule(rule);
+    }, delay);
+  }
+
+  function claimRule(rule) {
+    return window
+      .fetch(baseUrl + '/api/chat/triggers/fire', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          siteKey: siteKey,
+          token: liveToken(),
+          visitorToken: visitorToken(),
+          sessionKey: sessionKey,
+          triggerId: rule.id,
+        }),
+      })
+      .then(function (r) {
+        return r.json();
+      })
+      .then(function (json) {
+        return !!(json && json.ok && json.data && json.data.fired);
+      })
+      .catch(function () {
+        return false;
+      });
+  }
+
+  function showRule(rule) {
+    if (open) return; // 已经在聊天就不打扰
+    if (bubble && bubble.style.display === 'block') return; // 已有气泡（客服邀请）时不覆盖
+    claimRule(rule).then(function (fired) {
+      if (!fired) return; // 别的标签页已经展示过
+      pendingGreeting = {
+        agentName: rule.agentName || '客服',
+        message: rule.message || '你好，有什么可以帮您？',
+      };
+      greetingSent = false;
+      showBubble(pendingGreeting.agentName, pendingGreeting.message);
+      if (rule.autoOpen) {
+        setOpen(true);
+      } else {
+        // 面板可能早就创建过，直接把问候推过去
+        window.setTimeout(function () {
+          postGreeting();
+        }, 0);
+      }
+    });
+  }
+
+  function ensureExitListener() {
+    if (exitListenerAdded) return;
+    exitListenerAdded = true;
+    document.addEventListener('mouseout', function (e) {
+      if (e.relatedTarget || e.clientY > 0) return;
+      exitRules.slice().forEach(function (rule) {
+        showRule(rule);
+      });
+    });
+  }
 
   // ------------------------------------------------------------------
   // 访客侧 SSE：客服主动邀请 / 折叠状态下的新消息
@@ -235,6 +383,7 @@
   // 邀请气泡 + 未读角标
   // ------------------------------------------------------------------
   var bubble = document.createElement('div');
+  bubble.id = 'waachat-widget-bubble';
   bubble.style.cssText =
     'display:none;cursor:pointer;max-width:280px;margin-bottom:12px;padding:10px 12px;border-radius:14px;' +
     'background:#fff;box-shadow:0 10px 30px rgba(15,23,42,.18);border:1px solid rgba(15,23,42,.06);' +
@@ -262,6 +411,7 @@
   }
 
   var btn = document.createElement('button');
+  btn.id = 'waachat-widget-btn';
   btn.type = 'button';
   btn.setAttribute('aria-label', '打开在线客服');
   btn.style.cssText =
@@ -304,6 +454,10 @@
       unread = 0;
       renderBadge();
       hideBubble();
+      // 面板可能早就创建过：把还没送达的自动问候补发一次（iframe 全新创建时由 load 事件送达）
+      window.setTimeout(function () {
+          postGreeting();
+        }, 0);
     }
   }
 
@@ -317,6 +471,13 @@
   window.addEventListener('message', function (e) {
     if (!e.data || e.data.source !== 'waachat') return;
     if (e.data.type === 'close') setOpen(false);
+    if (e.data.type === 'ready') {
+      // 聊天窗口挂载完成：强制补发一次自动问候。
+      // （load 事件触发时聊天页可能还没 hydrate，那一次 postMessage 会丢；
+      //   聊天页对重复的问候语自带去重，所以这里 force 重发最稳。）
+      iframeReady = true;
+      postGreeting(true);
+    }
     if (e.data.type === 'unread' && !open) {
       unread = Number(e.data.count || 0);
       renderBadge();

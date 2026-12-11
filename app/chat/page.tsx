@@ -63,10 +63,30 @@ function ChatInner() {
   const [csatScore, setCsatScore] = useState(5);
   const [csatComment, setCsatComment] = useState('');
   const [csatDone, setCsatDone] = useState(false);
+  /** 自动问候语（由宿主页面 widget.js 的触发器 postMessage 过来，不落库、不算真实消息） */
+  const [greeting, setGreeting] = useState<{ agentName: string; message: string } | null>(null);
 
   const listRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /** 接收宿主页面转发的自动问候语；挂载后通知宿主「我已就绪」（应对 iframe 早已加载完的情况） */
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      const d = e.data as { source?: string; type?: string; agentName?: string; message?: string } | null;
+      if (!d || d.source !== 'waachat-host' || d.type !== 'greeting' || !d.message) return;
+      setGreeting((prev) => prev ?? { agentName: d.agentName || '客服', message: String(d.message) });
+    };
+    window.addEventListener('message', onMessage);
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ source: 'waachat', type: 'ready' }, '*');
+      }
+    } catch {
+      /* 跨域父窗口不可达时忽略 */
+    }
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
 
   /** Sneak peek：把「正在输入的内容」实时推给客服工作台 */
   const reportTyping = useCallback(
@@ -299,6 +319,17 @@ function ChatInner() {
           <div className="flex justify-start">
             <div className="max-w-[82%] rounded-2xl rounded-tl-sm bg-white border border-slate-200 px-3.5 py-2.5 text-sm text-slate-800 shadow-xs">
               {session.site.widgetConfig.welcomeMessage}
+            </div>
+          </div>
+        )}
+
+        {greeting && (
+          <div className="flex flex-col items-start">
+            <div className="text-[11px] text-slate-400 mb-1 px-1">
+              {greeting.agentName} · 自动问候
+            </div>
+            <div className="max-w-[82%] rounded-2xl rounded-tl-sm bg-white border border-slate-200 px-3.5 py-2.5 text-sm text-slate-800 shadow-xs whitespace-pre-wrap break-words">
+              {greeting.message}
             </div>
           </div>
         )}

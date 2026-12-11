@@ -66,6 +66,31 @@ interface TagItem {
   color: string;
 }
 
+type TriggerEvent = 'load' | 'page' | 'exit';
+
+interface TriggerItem {
+  id: number;
+  siteId: number;
+  siteKey: string;
+  siteName: string;
+  name: string;
+  event: TriggerEvent;
+  delaySec: number;
+  pageMatch: string;
+  message: string;
+  agentName: string;
+  autoOpen: boolean;
+  oncePerVisitor: boolean;
+  enabled: boolean;
+  sortOrder: number;
+}
+
+const TRIGGER_EVENT_LABEL: Record<TriggerEvent, string> = {
+  load: '进站后延迟',
+  page: '指定页面',
+  exit: '离开意图（鼠标移向顶部）',
+};
+
 const PROVIDER_META: Record<
   Provider,
   {
@@ -161,12 +186,13 @@ const PROVIDER_META: Record<
 
 export default function AdminPage() {
   const router = useRouter();
-  const [tab, setTab] = useState<'sites' | 'channels' | 'agents' | 'canned'>('channels');
+  const [tab, setTab] = useState<'sites' | 'channels' | 'agents' | 'canned' | 'triggers'>('channels');
   const [sites, setSites] = useState<SiteItem[]>([]);
   const [channels, setChannels] = useState<ChannelItem[]>([]);
   const [agents, setAgents] = useState<AgentItem[]>([]);
   const [canned, setCanned] = useState<CannedItem[]>([]);
   const [tags, setTags] = useState<TagItem[]>([]);
+  const [triggers, setTriggers] = useState<TriggerItem[]>([]);
   const [toast, setToast] = useState('');
 
   // Channel Form
@@ -197,6 +223,19 @@ export default function AdminPage() {
   const [tagName, setTagName] = useState('');
   const [tagColor, setTagColor] = useState('#2563eb');
 
+  // Trigger Form（自动问候与触发器）
+  const [tgSiteId, setTgSiteId] = useState<number>(0);
+  const [tgName, setTgName] = useState('');
+  const [tgEvent, setTgEvent] = useState<TriggerEvent>('load');
+  const [tgDelay, setTgDelay] = useState(3);
+  const [tgPageMatch, setTgPageMatch] = useState('');
+  const [tgMessage, setTgMessage] = useState('');
+  const [tgAgentName, setTgAgentName] = useState('');
+  const [tgAutoOpen, setTgAutoOpen] = useState(false);
+  const [tgOnce, setTgOnce] = useState(true);
+  /** 正在编辑的触发器 id（null = 新建） */
+  const [tgEditingId, setTgEditingId] = useState<number | null>(null);
+
   const notify = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(''), 4000);
@@ -221,30 +260,99 @@ export default function AdminPage() {
       return;
     }
 
-    const [sRes, cRes, aRes, crRes, tRes] = await Promise.all([
+    const [sRes, cRes, aRes, crRes, tRes, tgRes] = await Promise.all([
       fetch('/api/admin/sites'),
       fetch('/api/admin/channels'),
       fetch('/api/admin/agents'),
       fetch('/api/admin/canned-responses'),
       fetch('/api/admin/tags'),
+      fetch('/api/admin/triggers'),
     ]);
-    const [sJ, cJ, aJ, crJ, tJ] = await Promise.all([
+    const [sJ, cJ, aJ, crJ, tJ, tgJ] = await Promise.all([
       sRes.json(),
       cRes.json(),
       aRes.json(),
       crRes.json(),
       tRes.json(),
+      tgRes.json(),
     ]);
     if (sJ.ok) setSites(sJ.data.sites);
     if (cJ.ok) setChannels(cJ.data.channels);
     if (aJ.ok) setAgents(aJ.data.agents);
     if (crJ.ok) setCanned(crJ.data.items);
     if (tJ.ok) setTags(tJ.data.tags);
+    if (tgJ.ok) setTriggers(tgJ.data.items);
   }, [router]);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  // 站点列表加载完默认选中第一个（触发器表单用）
+  useEffect(() => {
+    if (!tgSiteId && sites.length > 0) setTgSiteId(sites[0].id);
+  }, [sites, tgSiteId]);
+
+  const resetTriggerForm = () => {
+    setTgEditingId(null);
+    setTgName('');
+    setTgEvent('load');
+    setTgDelay(3);
+    setTgPageMatch('');
+    setTgMessage('');
+    setTgAgentName('');
+    setTgAutoOpen(false);
+    setTgOnce(true);
+  };
+
+  const saveTrigger = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const payload = {
+      siteId: tgSiteId,
+      name: tgName,
+      event: tgEvent,
+      delaySec: tgDelay,
+      pageMatch: tgPageMatch,
+      message: tgMessage,
+      agentName: tgAgentName,
+      autoOpen: tgAutoOpen,
+      oncePerVisitor: tgOnce,
+    };
+    const res = await fetch(tgEditingId ? `/api/admin/triggers/${tgEditingId}` : '/api/admin/triggers', {
+      method: tgEditingId ? 'PATCH' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const j = (await res.json()) as { ok: boolean; error?: string };
+    if (!j.ok) return notify(j.error || '保存失败');
+    notify(tgEditingId ? '触发器已更新' : '触发器已创建');
+    resetTriggerForm();
+    void loadAll();
+  };
+
+  const patchTrigger = async (id: number, patch: Partial<TriggerItem>) => {
+    const res = await fetch(`/api/admin/triggers/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    const j = (await res.json()) as { ok: boolean; error?: string };
+    if (!j.ok) return notify(j.error || '操作失败');
+    void loadAll();
+  };
+
+  const startEditTrigger = (t: TriggerItem) => {
+    setTgEditingId(t.id);
+    setTgSiteId(t.siteId);
+    setTgName(t.name);
+    setTgEvent(t.event);
+    setTgDelay(t.delaySec);
+    setTgPageMatch(t.pageMatch);
+    setTgMessage(t.message);
+    setTgAgentName(t.agentName);
+    setTgAutoOpen(t.autoOpen);
+    setTgOnce(t.oncePerVisitor);
+  };
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:3003';
   /** 公开根地址（子路径部署时带 basePath，如 https://www.waayun.com/kf） */
@@ -346,6 +454,7 @@ export default function AdminPage() {
               ['sites', `接入站点 (${sites.length})`],
               ['agents', `客服账号 (${agents.length})`],
               ['canned', '快捷话术与标签'],
+              ['triggers', `自动问候与触发器 (${triggers.length})`],
             ] as const
           ).map(([k, label]) => (
             <button
@@ -921,6 +1030,190 @@ export default function AdminPage() {
                       ×
                     </button>
                   </span>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Tab 5: 自动问候与触发器 */}
+        {tab === 'triggers' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5">
+              <h2 className="font-semibold text-slate-900 mb-1">
+                {tgEditingId ? `编辑触发器 #${tgEditingId}` : '新增自动问候 / 触发器'}
+              </h2>
+              <p className="text-xs text-slate-500 mb-4">
+                访客已有进行中的会话时不再打扰；同一条规则默认每个访客只展示一次。
+              </p>
+              <form onSubmit={saveTrigger} className="space-y-3 text-sm">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">所属站点</label>
+                  <select
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                    value={tgSiteId}
+                    onChange={(e) => setTgSiteId(Number(e.target.value))}
+                  >
+                    {sites.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}（{s.siteKey}）
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">规则名称</label>
+                  <input
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                    placeholder="例如：首页欢迎语 / 价格页挽留"
+                    value={tgName}
+                    onChange={(e) => setTgName(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">触发时机</label>
+                    <select
+                      className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                      value={tgEvent}
+                      onChange={(e) => setTgEvent(e.target.value as TriggerEvent)}
+                    >
+                      {(Object.keys(TRIGGER_EVENT_LABEL) as TriggerEvent[]).map((ev) => (
+                        <option key={ev} value={ev}>
+                          {TRIGGER_EVENT_LABEL[ev]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">延迟（秒）</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={600}
+                      className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                      value={tgDelay}
+                      onChange={(e) => setTgDelay(Number(e.target.value))}
+                      disabled={tgEvent === 'exit'}
+                    />
+                  </div>
+                </div>
+                {tgEvent === 'page' && (
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      页面匹配（多个用换行或逗号分隔，* 匹配任意字符）
+                    </label>
+                    <textarea
+                      rows={2}
+                      className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs font-mono"
+                      placeholder={'/pricing\n/products/*'}
+                      value={tgPageMatch}
+                      onChange={(e) => setTgPageMatch(e.target.value)}
+                      required
+                    />
+                  </div>
+                )}
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">问候语</label>
+                  <textarea
+                    rows={3}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                    placeholder="您好！有任何问题都可以直接问我～"
+                    value={tgMessage}
+                    onChange={(e) => setTgMessage(e.target.value)}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">显示的客服昵称（可选）</label>
+                  <input
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                    placeholder="例如：小蛙"
+                    value={tgAgentName}
+                    onChange={(e) => setTgAgentName(e.target.value)}
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-xs text-slate-700">
+                  <input type="checkbox" checked={tgAutoOpen} onChange={(e) => setTgAutoOpen(e.target.checked)} />
+                  触发时自动展开聊天窗口（否则只显示气泡）
+                </label>
+                <label className="flex items-center gap-2 text-xs text-slate-700">
+                  <input type="checkbox" checked={tgOnce} onChange={(e) => setTgOnce(e.target.checked)} />
+                  每个访客只展示一次（取消勾选 = 每次浏览会话都展示）
+                </label>
+                <div className="flex gap-2">
+                  <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm">
+                    {tgEditingId ? '保存修改' : '创建触发器'}
+                  </button>
+                  {tgEditingId && (
+                    <button
+                      type="button"
+                      onClick={resetTriggerForm}
+                      className="px-4 py-2 rounded-lg bg-white border border-slate-200 text-slate-600 text-sm"
+                    >
+                      取消编辑
+                    </button>
+                  )}
+                </div>
+              </form>
+            </div>
+
+            <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5">
+              <h2 className="font-semibold text-slate-900 mb-4">已配置的触发器</h2>
+              {triggers.length === 0 && (
+                <p className="text-sm text-slate-400">还没有触发器，左侧可以创建第一条自动问候。</p>
+              )}
+              <div className="divide-y divide-slate-100">
+                {triggers.map((t) => (
+                  <div key={t.id} className="py-3 flex items-start justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium text-slate-800 text-sm">{t.name}</span>
+                        <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">{t.siteName}</span>
+                        <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-600">
+                          {TRIGGER_EVENT_LABEL[t.event]}
+                          {t.event === 'exit' ? '' : ` · ${t.delaySec}s`}
+                        </span>
+                        {t.pageMatch && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-mono">
+                            {t.pageMatch.replace(/\n/g, ' | ')}
+                          </span>
+                        )}
+                        {t.autoOpen && <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">自动展开</span>}
+                        <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
+                          {t.oncePerVisitor ? '每访客一次' : '每次会话'}
+                        </span>
+                        {!t.enabled && <span className="px-2 py-0.5 rounded-full bg-red-50 text-red-600">已停用</span>}
+                      </div>
+                      <div className="text-slate-600 mt-1 whitespace-pre-wrap break-words">
+                        {t.agentName ? `${t.agentName}：` : ''}
+                        {t.message}
+                      </div>
+                    </div>
+                    <div className="flex flex-col items-end gap-1.5 shrink-0">
+                      <button
+                        onClick={() => void patchTrigger(t.id, { enabled: !t.enabled })}
+                        className="text-slate-600 hover:underline"
+                      >
+                        {t.enabled ? '停用' : '启用'}
+                      </button>
+                      <button onClick={() => startEditTrigger(t)} className="text-blue-600 hover:underline">
+                        编辑
+                      </button>
+                      <button
+                        onClick={async () => {
+                          await fetch(`/api/admin/triggers/${t.id}`, { method: 'DELETE' });
+                          if (tgEditingId === t.id) resetTriggerForm();
+                          notify('触发器已删除');
+                          void loadAll();
+                        }}
+                        className="text-red-500 hover:underline"
+                      >
+                        删除
+                      </button>
+                    </div>
+                  </div>
                 ))}
               </div>
             </div>

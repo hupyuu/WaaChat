@@ -199,3 +199,33 @@ CREATE TABLE IF NOT EXISTS lc_visitor_pageviews (
   KEY idx_pv_visitor (visitor_id, id),
   KEY idx_pv_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lc_triggers (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  site_id BIGINT UNSIGNED NOT NULL,
+  name VARCHAR(120) NOT NULL DEFAULT '',
+  event_type ENUM('load','page','exit') NOT NULL DEFAULT 'load',
+  delay_sec INT NOT NULL DEFAULT 3,
+  page_match VARCHAR(255) NOT NULL DEFAULT '',
+  message VARCHAR(1000) NOT NULL,
+  agent_name VARCHAR(64) NOT NULL DEFAULT '',
+  auto_open TINYINT(1) NOT NULL DEFAULT 0,
+  once_per_visitor TINYINT(1) NOT NULL DEFAULT 1,
+  enabled TINYINT(1) NOT NULL DEFAULT 1,
+  sort_order INT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_trig_site (site_id, enabled, sort_order),
+  CONSTRAINT fk_trig_site FOREIGN KEY (site_id) REFERENCES lc_sites(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lc_trigger_fires (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  trigger_id BIGINT UNSIGNED NOT NULL,
+  visitor_id BIGINT UNSIGNED NOT NULL,
+  fire_key VARCHAR(64) NOT NULL,
+  fired_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_trig_fire (trigger_id, fire_key),
+  KEY idx_tf_visitor (visitor_id),
+  CONSTRAINT fk_tf_trigger FOREIGN KEY (trigger_id) REFERENCES lc_triggers(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
