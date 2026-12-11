@@ -1,0 +1,17 @@
+services:
+  waachat:
+    build: .
+    container_name: app-waachat
+    restart: always
+    ports:
+      - "3003:3003"
+    env_file:
+      - .env.local
+    volumes:
+      - ./data/uploads:/app/data/uploads
+    networks:
+      - app-network
+
+networks:
+  app-network:
+    external: true

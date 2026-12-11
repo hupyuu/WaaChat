@@ -1,0 +1,308 @@
+import { decryptSecret, encryptSecret, randomHex } from '../crypto';
+import { execute, query, queryOne } from '../db';
+
+export interface WidgetConfig {
+  primaryColor: string;
+  position: 'right' | 'left';
+  title: string;
+  subtitle: string;
+  welcomeMessage: string;
+  offlineMessage: string;
+  requirePreChatForm: boolean;
+  ticketPrefix: string;
+}
+
+export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
+  primaryColor: '#2563eb',
+  position: 'right',
+  title: '在线客服',
+  subtitle: '通常在几分钟内回复',
+  welcomeMessage: '您好！请问有什么可以帮您？',
+  offlineMessage: '当前非工作时间，请留下您的问题与联系方式，我们会尽快回复。',
+  requirePreChatForm: false,
+  ticketPrefix: 'WC',
+};
+
+export interface SiteChannelBinding {
+  channelId: number;
+  notifyOnNew: boolean;
+  unreadTimeoutSec: number;
+  extraConfig: Record<string, string>;
+}
+
+export interface SiteRecord {
+  id: number;
+  siteKey: string;
+  name: string;
+  siteSecret: string;
+  siteSecretMasked: string;
+  allowedOrigins: string[];
+  contextWebhookUrl: string;
+  widgetConfig: WidgetConfig;
+  routingMode: 'manual' | 'round_robin' | 'least_busy';
+  isActive: boolean;
+  channelBindings: SiteChannelBinding[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface SiteRow {
+  id: number;
+  site_key: string;
+  name: string;
+  site_secret_enc: string;
+  allowed_origins: string;
+  context_webhook_url: string;
+  widget_config_json: WidgetConfig | string | null;
+  routing_mode: 'manual' | 'round_robin' | 'least_busy';
+  is_active: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface SiteChannelRow {
+  site_id: number;
+  channel_id: number;
+  notify_on_new: number;
+  unread_timeout_sec: number;
+  extra_config_json: Record<string, string> | string | null;
+}
+
+function maskSecret(secret: string): string {
+  if (!secret) return '';
+  if (secret.length <= 8) return '****';
+  return `${secret.slice(0, 4)}****${secret.slice(-4)}`;
+}
+
+function parseWidgetConfig(raw: WidgetConfig | string | null): WidgetConfig {
+  let parsed: Partial<WidgetConfig> = {};
+  if (typeof raw === 'string') {
+    try {
+      parsed = JSON.parse(raw) as Partial<WidgetConfig>;
+    } catch {
+      parsed = {};
+    }
+  } else if (raw && typeof raw === 'object') {
+    parsed = raw;
+  }
+  return { ...DEFAULT_WIDGET_CONFIG, ...parsed };
+}
+
+function parseExtra(raw: Record<string, string> | string | null): Record<string, string> {
+  if (!raw) return {};
+  if (typeof raw === 'string') {
+    try {
+      return JSON.parse(raw) as Record<string, string>;
+    } catch {
+      return {};
+    }
+  }
+  return raw;
+}
+
+function mapRow(row: SiteRow, bindings: SiteChannelBinding[]): SiteRecord {
+  const secret = decryptSecret(row.site_secret_enc);
+  return {
+    id: row.id,
+    siteKey: row.site_key,
+    name: row.name,
+    siteSecret: secret,
+    siteSecretMasked: maskSecret(secret),
+    allowedOrigins: row.allowed_origins
+      .split(/[\n,]/)
+      .map((s) => s.trim())
+      .filter(Boolean),
+    contextWebhookUrl: row.context_webhook_url || '',
+    widgetConfig: parseWidgetConfig(row.widget_config_json),
+    routingMode: row.routing_mode,
+    isActive: Boolean(row.is_active),
+    channelBindings: bindings,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function listSites(): Promise<SiteRecord[]> {
+  const [rows, bindRows] = await Promise.all([
+    query<SiteRow>('SELECT * FROM lc_sites ORDER BY id ASC'),
+    query<SiteChannelRow>('SELECT * FROM lc_site_channels'),
+  ]);
+  const bySite = new Map<number, SiteChannelBinding[]>();
+  for (const b of bindRows) {
+    const arr = bySite.get(b.site_id) ?? [];
+    arr.push({
+      channelId: b.channel_id,
+      notifyOnNew: Boolean(b.notify_on_new),
+      unreadTimeoutSec: b.unread_timeout_sec,
+      extraConfig: parseExtra(b.extra_config_json),
+    });
+    bySite.set(b.site_id, arr);
+  }
+  return rows.map((r) => mapRow(r, bySite.get(r.id) ?? []));
+}
+
+export async function getSiteById(id: number): Promise<SiteRecord | null> {
+  const row = await queryOne<SiteRow>('SELECT * FROM lc_sites WHERE id = ? LIMIT 1', [id]);
+  if (!row) return null;
+  const bindRows = await query<SiteChannelRow>('SELECT * FROM lc_site_channels WHERE site_id = ?', [id]);
+  return mapRow(
+    row,
+    bindRows.map((b) => ({
+      channelId: b.channel_id,
+      notifyOnNew: Boolean(b.notify_on_new),
+      unreadTimeoutSec: b.unread_timeout_sec,
+      extraConfig: parseExtra(b.extra_config_json),
+    })),
+  );
+}
+
+export async function getSiteByKey(siteKey: string): Promise<SiteRecord | null> {
+  const row = await queryOne<SiteRow>('SELECT * FROM lc_sites WHERE site_key = ? LIMIT 1', [siteKey.trim()]);
+  if (!row) return null;
+  const bindRows = await query<SiteChannelRow>('SELECT * FROM lc_site_channels WHERE site_id = ?', [row.id]);
+  return mapRow(
+    row,
+    bindRows.map((b) => ({
+      channelId: b.channel_id,
+      notifyOnNew: Boolean(b.notify_on_new),
+      unreadTimeoutSec: b.unread_timeout_sec,
+      extraConfig: parseExtra(b.extra_config_json),
+    })),
+  );
+}
+
+export async function createSite(input: {
+  siteKey: string;
+  name: string;
+  allowedOrigins?: string[];
+  contextWebhookUrl?: string;
+  widgetConfig?: Partial<WidgetConfig>;
+  routingMode?: 'manual' | 'round_robin' | 'least_busy';
+  channelBindings?: SiteChannelBinding[];
+  siteSecret?: string;
+}): Promise<SiteRecord> {
+  const siteKey = input.siteKey.trim().toLowerCase();
+  if (!/^[a-z0-9_-]{2,40}$/.test(siteKey)) {
+    throw new Error('站点标识须为 2-40 位小写字母、数字、下划线或短横线');
+  }
+  const existing = await queryOne<{ id: number }>('SELECT id FROM lc_sites WHERE site_key = ? LIMIT 1', [siteKey]);
+  if (existing) throw new Error('站点标识已存在');
+
+  const secret = input.siteSecret?.trim() || `wcs_${randomHex(24)}`;
+  const widgetConfig: WidgetConfig = {
+    ...DEFAULT_WIDGET_CONFIG,
+    ticketPrefix: siteKey.slice(0, 4).toUpperCase().replace(/[^A-Z0-9]/g, '') || 'WC',
+    ...(input.widgetConfig ?? {}),
+  };
+
+  const res = await execute(
+    `INSERT INTO lc_sites (site_key, name, site_secret_enc, allowed_origins, context_webhook_url, widget_config_json, routing_mode)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [
+      siteKey,
+      input.name.trim() || siteKey,
+      encryptSecret(secret),
+      (input.allowedOrigins ?? ['*']).join('\n'),
+      (input.contextWebhookUrl ?? '').trim(),
+      JSON.stringify(widgetConfig),
+      input.routingMode ?? 'manual',
+    ],
+  );
+  if (input.channelBindings) {
+    await replaceSiteChannels(res.insertId, input.channelBindings);
+  }
+  const created = await getSiteById(res.insertId);
+  if (!created) throw new Error('创建站点失败');
+  return created;
+}
+
+export async function updateSite(
+  id: number,
+  input: {
+    name?: string;
+    allowedOrigins?: string[];
+    contextWebhookUrl?: string;
+    widgetConfig?: Partial<WidgetConfig>;
+    routingMode?: 'manual' | 'round_robin' | 'least_busy';
+    isActive?: boolean;
+    rotateSecret?: boolean;
+    channelBindings?: SiteChannelBinding[];
+  },
+): Promise<SiteRecord> {
+  const current = await getSiteById(id);
+  if (!current) throw new Error('站点不存在');
+
+  const sets: string[] = [];
+  const params: (string | number)[] = [];
+  if (input.name !== undefined) {
+    sets.push('name = ?');
+    params.push(input.name.trim());
+  }
+  if (input.allowedOrigins !== undefined) {
+    sets.push('allowed_origins = ?');
+    params.push(input.allowedOrigins.join('\n'));
+  }
+  if (input.contextWebhookUrl !== undefined) {
+    sets.push('context_webhook_url = ?');
+    params.push(input.contextWebhookUrl.trim());
+  }
+  if (input.widgetConfig !== undefined) {
+    sets.push('widget_config_json = ?');
+    params.push(JSON.stringify({ ...current.widgetConfig, ...input.widgetConfig }));
+  }
+  if (input.routingMode !== undefined) {
+    sets.push('routing_mode = ?');
+    params.push(input.routingMode);
+  }
+  if (input.isActive !== undefined) {
+    sets.push('is_active = ?');
+    params.push(input.isActive ? 1 : 0);
+  }
+  if (input.rotateSecret) {
+    sets.push('site_secret_enc = ?');
+    params.push(encryptSecret(`wcs_${randomHex(24)}`));
+  }
+  if (sets.length > 0) {
+    params.push(id);
+    await execute(`UPDATE lc_sites SET ${sets.join(', ')} WHERE id = ?`, params);
+  }
+  if (input.channelBindings !== undefined) {
+    await replaceSiteChannels(id, input.channelBindings);
+  }
+  const updated = await getSiteById(id);
+  if (!updated) throw new Error('站点不存在');
+  return updated;
+}
+
+export async function replaceSiteChannels(siteId: number, bindings: SiteChannelBinding[]): Promise<void> {
+  await execute('DELETE FROM lc_site_channels WHERE site_id = ?', [siteId]);
+  for (const b of bindings) {
+    await execute(
+      `INSERT INTO lc_site_channels (site_id, channel_id, notify_on_new, unread_timeout_sec, extra_config_json)
+       VALUES (?, ?, ?, ?, ?)`,
+      [siteId, b.channelId, b.notifyOnNew ? 1 : 0, b.unreadTimeoutSec ?? 30, JSON.stringify(b.extraConfig ?? {})],
+    );
+  }
+}
+
+export async function deleteSite(id: number): Promise<void> {
+  await execute('DELETE FROM lc_sites WHERE id = ?', [id]);
+}
+
+export function sanitizeSiteForAdmin(site: SiteRecord, revealSecret = false) {
+  return {
+    id: site.id,
+    siteKey: site.siteKey,
+    name: site.name,
+    siteSecret: revealSecret ? site.siteSecret : undefined,
+    siteSecretMasked: site.siteSecretMasked,
+    allowedOrigins: site.allowedOrigins,
+    contextWebhookUrl: site.contextWebhookUrl,
+    widgetConfig: site.widgetConfig,
+    routingMode: site.routingMode,
+    isActive: site.isActive,
+    channelBindings: site.channelBindings,
+    createdAt: site.createdAt,
+    updatedAt: site.updatedAt,
+  };
+}

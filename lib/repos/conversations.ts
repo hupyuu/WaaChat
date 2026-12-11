@@ -1,0 +1,729 @@
+import { randomHex } from '../crypto';
+import { execute, query, queryOne } from '../db';
+
+export type MessageSource = 'web' | 'desk' | 'dingtalk' | 'wecom' | 'telegram' | 'feishu' | 'slack';
+
+export interface VisitorRecord {
+  id: number;
+  siteId: number;
+  visitorToken: string;
+  externalUserId: string | null;
+  name: string;
+  email: string;
+  phone: string;
+  avatar: string;
+  meta: Record<string, unknown>;
+  lastPageUrl: string;
+  isBanned: boolean;
+  lastSeenAt: string;
+}
+
+export interface AttachmentItem {
+  url: string;
+  name: string;
+  mime: string;
+  size: number;
+}
+
+export interface MessageRecord {
+  id: number;
+  conversationId: number;
+  senderType: 'visitor' | 'agent' | 'system';
+  senderId: string;
+  senderName: string;
+  isInternalNote: boolean;
+  msgType: 'text' | 'image' | 'file' | 'system';
+  content: string;
+  attachments: AttachmentItem[];
+  source: MessageSource;
+  createdAt: string;
+}
+
+export interface TagRecord {
+  id: number;
+  name: string;
+  color: string;
+}
+
+export interface CannedResponseRecord {
+  id: number;
+  siteId: number | null;
+  shortcut: string;
+  title: string;
+  content: string;
+  category: string;
+  sortOrder: number;
+}
+
+export interface ConversationSummary {
+  id: number;
+  ticketNo: string;
+  siteId: number;
+  siteKey: string;
+  siteName: string;
+  siteColor: string;
+  visitorId: number;
+  visitorName: string;
+  visitorPhone: string;
+  visitorEmail: string;
+  visitorExternalId: string | null;
+  status: 'queued' | 'active' | 'resolved' | 'offline';
+  assignedAgentId: number | null;
+  assignedAgentName: string | null;
+  unreadAgentCount: number;
+  unreadVisitorCount: number;
+  lastMessagePreview: string;
+  lastMessageAt: string;
+  csatScore: number | null;
+  csatComment: string;
+  tags: TagRecord[];
+  createdAt: string;
+}
+
+function parseJson<T>(raw: unknown, fallback: T): T {
+  if (!raw) return fallback;
+  if (typeof raw === 'string') {
+    try {
+      return JSON.parse(raw) as T;
+    } catch {
+      return fallback;
+    }
+  }
+  return raw as T;
+}
+
+export async function upsertVisitor(input: {
+  siteId: number;
+  visitorToken?: string;
+  externalUserId?: string | null;
+  name?: string;
+  email?: string;
+  phone?: string;
+  avatar?: string;
+  meta?: Record<string, unknown>;
+  lastPageUrl?: string;
+}): Promise<VisitorRecord> {
+  type VRow = {
+    id: number;
+    site_id: number;
+    visitor_token: string;
+    external_user_id: string | null;
+    name: string;
+    email: string;
+    phone: string;
+    avatar: string;
+    meta_json: unknown;
+    last_page_url: string;
+    is_banned: number;
+    last_seen_at: string;
+  };
+
+  let row: VRow | null = null;
+  if (input.externalUserId) {
+    row = await queryOne<VRow>(
+      'SELECT * FROM lc_visitors WHERE site_id = ? AND external_user_id = ? LIMIT 1',
+      [input.siteId, input.externalUserId],
+    );
+  }
+  if (!row && input.visitorToken) {
+    row = await queryOne<VRow>(
+      'SELECT * FROM lc_visitors WHERE site_id = ? AND visitor_token = ? LIMIT 1',
+      [input.siteId, input.visitorToken],
+    );
+  }
+
+  if (row) {
+    await execute(
+      `UPDATE lc_visitors
+       SET external_user_id = COALESCE(?, external_user_id),
+           name = CASE WHEN ? <> '' THEN ? ELSE name END,
+           email = CASE WHEN ? <> '' THEN ? ELSE email END,
+           phone = CASE WHEN ? <> '' THEN ? ELSE phone END,
+           avatar = CASE WHEN ? <> '' THEN ? ELSE avatar END,
+           meta_json = CASE WHEN ? IS NOT NULL THEN ? ELSE meta_json END,
+           last_page_url = CASE WHEN ? <> '' THEN ? ELSE last_page_url END,
+           last_seen_at = NOW()
+       WHERE id = ?`,
+      [
+        input.externalUserId ?? null,
+        input.name ?? '',
+        input.name ?? '',
+        input.email ?? '',
+        input.email ?? '',
+        input.phone ?? '',
+        input.phone ?? '',
+        input.avatar ?? '',
+        input.avatar ?? '',
+        input.meta ? 1 : null,
+        input.meta ? JSON.stringify(input.meta) : null,
+        input.lastPageUrl ?? '',
+        input.lastPageUrl ?? '',
+        row.id,
+      ],
+    );
+    const updated = await queryOne<VRow>('SELECT * FROM lc_visitors WHERE id = ? LIMIT 1', [row.id]);
+    row = updated ?? row;
+  } else {
+    const token = input.visitorToken?.trim() || `v_${randomHex(16)}`;
+    const res = await execute(
+      `INSERT INTO lc_visitors (site_id, visitor_token, external_user_id, name, email, phone, avatar, meta_json, last_page_url)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        input.siteId,
+        token,
+        input.externalUserId ?? null,
+        input.name?.trim() || '访客',
+        input.email?.trim() || '',
+        input.phone?.trim() || '',
+        input.avatar?.trim() || '',
+        JSON.stringify(input.meta ?? {}),
+        input.lastPageUrl?.trim() || '',
+      ],
+    );
+    row = await queryOne<VRow>('SELECT * FROM lc_visitors WHERE id = ? LIMIT 1', [res.insertId]);
+  }
+  if (!row) throw new Error('访客初始化失败');
+  return {
+    id: row.id,
+    siteId: row.site_id,
+    visitorToken: row.visitor_token,
+    externalUserId: row.external_user_id,
+    name: row.name,
+    email: row.email,
+    phone: row.phone,
+    avatar: row.avatar,
+    meta: parseJson<Record<string, unknown>>(row.meta_json, {}),
+    lastPageUrl: row.last_page_url,
+    isBanned: Boolean(row.is_banned),
+    lastSeenAt: row.last_seen_at,
+  };
+}
+
+export async function getVisitorById(id: number): Promise<VisitorRecord | null> {
+  const row = await queryOne<{
+    id: number;
+    site_id: number;
+    visitor_token: string;
+    external_user_id: string | null;
+    name: string;
+    email: string;
+    phone: string;
+    avatar: string;
+    meta_json: unknown;
+    last_page_url: string;
+    is_banned: number;
+    last_seen_at: string;
+  }>('SELECT * FROM lc_visitors WHERE id = ? LIMIT 1', [id]);
+  if (!row) return null;
+  return {
+    id: row.id,
+    siteId: row.site_id,
+    visitorToken: row.visitor_token,
+    externalUserId: row.external_user_id,
+    name: row.name,
+    email: row.email,
+    phone: row.phone,
+    avatar: row.avatar,
+    meta: parseJson<Record<string, unknown>>(row.meta_json, {}),
+    lastPageUrl: row.last_page_url,
+    isBanned: Boolean(row.is_banned),
+    lastSeenAt: row.last_seen_at,
+  };
+}
+
+function generateTicketNo(prefix: string): string {
+  const d = new Date();
+  const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  const rand = Math.floor(1000 + Math.random() * 9000);
+  const clean = (prefix || 'WC').replace(/[^A-Z0-9]/gi, '').slice(0, 4).toUpperCase() || 'WC';
+  return `${clean}${ymd}${rand}`;
+}
+
+export async function getOrCreateVisitorConversation(params: {
+  siteId: number;
+  visitorId: number;
+  ticketPrefix: string;
+  forceNew?: boolean;
+}): Promise<{ id: number; ticketNo: string; isNew: boolean }> {
+  if (!params.forceNew) {
+    const existing = await queryOne<{ id: number; ticket_no: string }>(
+      `SELECT id, ticket_no FROM lc_conversations
+       WHERE site_id = ? AND visitor_id = ? AND status IN ('queued','active','offline')
+       ORDER BY id DESC LIMIT 1`,
+      [params.siteId, params.visitorId],
+    );
+    if (existing) return { id: existing.id, ticketNo: existing.ticket_no, isNew: false };
+  }
+  const ticketNo = generateTicketNo(params.ticketPrefix);
+  const res = await execute(
+    `INSERT INTO lc_conversations (ticket_no, site_id, visitor_id, status, last_message_preview)
+     VALUES (?, ?, ?, 'queued', '')`,
+    [ticketNo, params.siteId, params.visitorId],
+  );
+  return { id: res.insertId, ticketNo, isNew: true };
+}
+
+export async function getConversationById(id: number): Promise<ConversationSummary | null> {
+  const list = await queryConversations({ conversationId: id, limit: 1 });
+  return list[0] ?? null;
+}
+
+export async function getConversationByTicketNo(ticketNo: string): Promise<ConversationSummary | null> {
+  const list = await queryConversations({ ticketNo: ticketNo.trim().toUpperCase(), limit: 1 });
+  return list[0] ?? null;
+}
+
+export async function queryConversations(opts: {
+  conversationId?: number;
+  ticketNo?: string;
+  siteId?: number;
+  status?: 'all' | 'open' | 'queued' | 'active' | 'resolved' | 'offline';
+  assignedMode?: 'all' | 'mine' | 'unassigned';
+  agentId?: number;
+  search?: string;
+  limit?: number;
+}): Promise<ConversationSummary[]> {
+  const where: string[] = ['1=1'];
+  const params: (string | number)[] = [];
+
+  if (opts.conversationId) {
+    where.push('c.id = ?');
+    params.push(opts.conversationId);
+  }
+  if (opts.ticketNo) {
+    where.push('UPPER(c.ticket_no) = ?');
+    params.push(opts.ticketNo.toUpperCase());
+  }
+  if (opts.siteId) {
+    where.push('c.site_id = ?');
+    params.push(opts.siteId);
+  }
+  if (opts.status && opts.status !== 'all') {
+    if (opts.status === 'open') {
+      where.push("c.status IN ('queued','active','offline')");
+    } else {
+      where.push('c.status = ?');
+      params.push(opts.status);
+    }
+  }
+  if (opts.assignedMode === 'mine' && opts.agentId) {
+    where.push('c.assigned_agent_id = ?');
+    params.push(opts.agentId);
+  } else if (opts.assignedMode === 'unassigned') {
+    where.push('c.assigned_agent_id IS NULL');
+  }
+  if (opts.search?.trim()) {
+    const q = `%${opts.search.trim()}%`;
+    where.push('(c.ticket_no LIKE ? OR v.name LIKE ? OR v.phone LIKE ? OR v.email LIKE ? OR c.last_message_preview LIKE ?)');
+    params.push(q, q, q, q, q);
+  }
+
+  const limit = Math.min(Math.max(opts.limit ?? 60, 1), 200);
+  const rows = await query<{
+    id: number;
+    ticket_no: string;
+    site_id: number;
+    site_key: string;
+    site_name: string;
+    widget_config_json: unknown;
+    visitor_id: number;
+    visitor_name: string;
+    visitor_phone: string;
+    visitor_email: string;
+    visitor_external_id: string | null;
+    status: 'queued' | 'active' | 'resolved' | 'offline';
+    assigned_agent_id: number | null;
+    assigned_agent_name: string | null;
+    unread_agent_count: number;
+    unread_visitor_count: number;
+    last_message_preview: string;
+    last_message_at: string;
+    csat_score: number | null;
+    csat_comment: string;
+    created_at: string;
+  }>(
+    `SELECT c.*, s.site_key, s.name AS site_name, s.widget_config_json,
+            v.name AS visitor_name, v.phone AS visitor_phone, v.email AS visitor_email, v.external_user_id AS visitor_external_id,
+            a.display_name AS assigned_agent_name
+     FROM lc_conversations c
+     JOIN lc_sites s ON s.id = c.site_id
+     JOIN lc_visitors v ON v.id = c.visitor_id
+     LEFT JOIN lc_agents a ON a.id = c.assigned_agent_id
+     WHERE ${where.join(' AND ')}
+     ORDER BY c.last_message_at DESC, c.id DESC
+     LIMIT ${limit}`,
+    params,
+  );
+
+  if (rows.length === 0) return [];
+  const ids = rows.map((r) => r.id);
+  const tagRows = await query<{ conversation_id: number; id: number; name: string; color: string }>(
+    `SELECT ct.conversation_id, t.id, t.name, t.color
+     FROM lc_conversation_tags ct
+     JOIN lc_tags t ON t.id = ct.tag_id
+     WHERE ct.conversation_id IN (${ids.map(() => '?').join(',')})`,
+    ids,
+  );
+  const tagsByConv = new Map<number, TagRecord[]>();
+  for (const t of tagRows) {
+    const arr = tagsByConv.get(t.conversation_id) ?? [];
+    arr.push({ id: t.id, name: t.name, color: t.color });
+    tagsByConv.set(t.conversation_id, arr);
+  }
+
+  return rows.map((r) => {
+    const wc = parseJson<{ primaryColor?: string }>(r.widget_config_json, {});
+    return {
+      id: r.id,
+      ticketNo: r.ticket_no,
+      siteId: r.site_id,
+      siteKey: r.site_key,
+      siteName: r.site_name,
+      siteColor: wc.primaryColor || '#2563eb',
+      visitorId: r.visitor_id,
+      visitorName: r.visitor_name,
+      visitorPhone: r.visitor_phone,
+      visitorEmail: r.visitor_email,
+      visitorExternalId: r.visitor_external_id,
+      status: r.status,
+      assignedAgentId: r.assigned_agent_id,
+      assignedAgentName: r.assigned_agent_name,
+      unreadAgentCount: r.unread_agent_count,
+      unreadVisitorCount: r.unread_visitor_count,
+      lastMessagePreview: r.last_message_preview,
+      lastMessageAt: r.last_message_at,
+      csatScore: r.csat_score,
+      csatComment: r.csat_comment,
+      tags: tagsByConv.get(r.id) ?? [],
+      createdAt: r.created_at,
+    };
+  });
+}
+
+export async function listMessages(conversationId: number, includeInternal = false): Promise<MessageRecord[]> {
+  const rows = await query<{
+    id: number;
+    conversation_id: number;
+    sender_type: 'visitor' | 'agent' | 'system';
+    sender_id: string;
+    sender_name: string;
+    is_internal_note: number;
+    msg_type: 'text' | 'image' | 'file' | 'system';
+    content: string;
+    attachments_json: unknown;
+    source: MessageSource;
+    created_at: string;
+  }>(
+    `SELECT * FROM lc_messages
+     WHERE conversation_id = ? ${includeInternal ? '' : 'AND is_internal_note = 0'}
+     ORDER BY id ASC
+     LIMIT 500`,
+    [conversationId],
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    conversationId: r.conversation_id,
+    senderType: r.sender_type,
+    senderId: r.sender_id,
+    senderName: r.sender_name,
+    isInternalNote: Boolean(r.is_internal_note),
+    msgType: r.msg_type,
+    content: r.content,
+    attachments: parseJson<AttachmentItem[]>(r.attachments_json, []),
+    source: r.source,
+    createdAt: r.created_at,
+  }));
+}
+
+export async function addMessage(input: {
+  conversationId: number;
+  senderType: 'visitor' | 'agent' | 'system';
+  senderId?: string;
+  senderName: string;
+  isInternalNote?: boolean;
+  msgType?: 'text' | 'image' | 'file' | 'system';
+  content: string;
+  attachments?: AttachmentItem[];
+  source: MessageSource;
+  externalMsgId?: string | null;
+}): Promise<{ message: MessageRecord; duplicate: boolean }> {
+  if (input.externalMsgId) {
+    const dup = await queryOne<{ id: number }>(
+      'SELECT id FROM lc_messages WHERE source = ? AND external_msg_id = ? LIMIT 1',
+      [input.source, input.externalMsgId],
+    );
+    if (dup) {
+      const msgs = await listMessages(input.conversationId, true);
+      const found = msgs.find((m) => m.id === dup.id);
+      if (found) return { message: found, duplicate: true };
+    }
+  }
+
+  const msgType = input.msgType ?? (input.attachments?.length ? 'image' : 'text');
+  const res = await execute(
+    `INSERT INTO lc_messages
+      (conversation_id, sender_type, sender_id, sender_name, is_internal_note, msg_type, content, attachments_json, source, external_msg_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      input.conversationId,
+      input.senderType,
+      input.senderId ?? '',
+      input.senderName.slice(0, 80),
+      input.isInternalNote ? 1 : 0,
+      msgType,
+      input.content,
+      JSON.stringify(input.attachments ?? []),
+      input.source,
+      input.externalMsgId ?? null,
+    ],
+  );
+
+  if (!input.isInternalNote && input.senderType !== 'system') {
+    const preview = (input.content || (msgType === 'image' ? '[图片]' : '[文件]')).replace(/\s+/g, ' ').slice(0, 200);
+    if (input.senderType === 'visitor') {
+      await execute(
+        `UPDATE lc_conversations
+         SET unread_agent_count = unread_agent_count + 1,
+             last_message_preview = ?,
+             last_message_at = NOW(),
+             status = CASE WHEN status = 'resolved' THEN 'queued' ELSE status END
+         WHERE id = ?`,
+        [preview, input.conversationId],
+      );
+    } else if (input.senderType === 'agent') {
+      await execute(
+        `UPDATE lc_conversations
+         SET unread_agent_count = 0,
+             unread_visitor_count = unread_visitor_count + 1,
+             last_message_preview = ?,
+             last_message_at = NOW(),
+             first_response_at = COALESCE(first_response_at, NOW()),
+             status = CASE WHEN status IN ('queued','offline') THEN 'active' ELSE status END
+         WHERE id = ?`,
+        [preview, input.conversationId],
+      );
+    }
+  }
+
+  const row = await queryOne<{
+    id: number;
+    conversation_id: number;
+    sender_type: 'visitor' | 'agent' | 'system';
+    sender_id: string;
+    sender_name: string;
+    is_internal_note: number;
+    msg_type: 'text' | 'image' | 'file' | 'system';
+    content: string;
+    attachments_json: unknown;
+    source: MessageSource;
+    created_at: string;
+  }>('SELECT * FROM lc_messages WHERE id = ? LIMIT 1', [res.insertId]);
+
+  if (!row) throw new Error('消息保存失败');
+  return {
+    duplicate: false,
+    message: {
+      id: row.id,
+      conversationId: row.conversation_id,
+      senderType: row.sender_type,
+      senderId: row.sender_id,
+      senderName: row.sender_name,
+      isInternalNote: Boolean(row.is_internal_note),
+      msgType: row.msg_type,
+      content: row.content,
+      attachments: parseJson<AttachmentItem[]>(row.attachments_json, []),
+      source: row.source,
+      createdAt: row.created_at,
+    },
+  };
+}
+
+export async function claimConversation(conversationId: number, agentId: number): Promise<void> {
+  await execute(
+    `UPDATE lc_conversations
+     SET assigned_agent_id = ?, assigned_at = NOW(),
+         status = CASE WHEN status = 'queued' THEN 'active' ELSE status END
+     WHERE id = ?`,
+    [agentId, conversationId],
+  );
+}
+
+export async function markAgentRead(conversationId: number): Promise<void> {
+  await execute('UPDATE lc_conversations SET unread_agent_count = 0 WHERE id = ?', [conversationId]);
+}
+
+export async function markVisitorRead(conversationId: number): Promise<void> {
+  await execute('UPDATE lc_conversations SET unread_visitor_count = 0 WHERE id = ?', [conversationId]);
+}
+
+export async function setConversationStatus(
+  conversationId: number,
+  status: 'queued' | 'active' | 'resolved' | 'offline',
+): Promise<void> {
+  await execute(
+    `UPDATE lc_conversations
+     SET status = ?, resolved_at = CASE WHEN ? = 'resolved' THEN NOW() ELSE resolved_at END
+     WHERE id = ?`,
+    [status, status, conversationId],
+  );
+}
+
+export async function saveCsat(conversationId: number, score: number, comment: string): Promise<void> {
+  const s = Math.max(1, Math.min(5, Math.round(score)));
+  await execute('UPDATE lc_conversations SET csat_score = ?, csat_comment = ? WHERE id = ?', [
+    s,
+    comment.slice(0, 500),
+    conversationId,
+  ]);
+}
+
+export async function upsertConversationBinding(input: {
+  conversationId: number;
+  channelId: number;
+  externalChatId: string;
+  externalThreadId?: string;
+  externalMsgId?: string;
+}): Promise<void> {
+  await execute(
+    `INSERT INTO lc_conversation_bindings (conversation_id, channel_id, external_chat_id, external_thread_id, external_msg_id)
+     VALUES (?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE conversation_id = VALUES(conversation_id), external_msg_id = IF(VALUES(external_msg_id) <> '', VALUES(external_msg_id), external_msg_id)`,
+    [
+      input.conversationId,
+      input.channelId,
+      input.externalChatId.slice(0, 191),
+      (input.externalThreadId ?? '').slice(0, 191),
+      (input.externalMsgId ?? '').slice(0, 191),
+    ],
+  );
+}
+
+export async function findConversationIdByBinding(params: {
+  channelId: number;
+  externalChatId?: string;
+  externalThreadId?: string;
+  replyToMsgId?: string;
+}): Promise<number | null> {
+  if (params.replyToMsgId) {
+    const byMsg = await queryOne<{ conversation_id: number }>(
+      'SELECT conversation_id FROM lc_conversation_bindings WHERE channel_id = ? AND external_msg_id = ? ORDER BY updated_at DESC LIMIT 1',
+      [params.channelId, params.replyToMsgId],
+    );
+    if (byMsg) return byMsg.conversation_id;
+  }
+  if (params.externalChatId && params.externalThreadId) {
+    const byThread = await queryOne<{ conversation_id: number }>(
+      'SELECT conversation_id FROM lc_conversation_bindings WHERE channel_id = ? AND external_chat_id = ? AND external_thread_id = ? LIMIT 1',
+      [params.channelId, params.externalChatId, params.externalThreadId],
+    );
+    if (byThread) return byThread.conversation_id;
+  }
+  if (params.externalChatId) {
+    const byChat = await queryOne<{ conversation_id: number }>(
+      `SELECT b.conversation_id
+       FROM lc_conversation_bindings b
+       JOIN lc_conversations c ON c.id = b.conversation_id
+       WHERE b.channel_id = ? AND b.external_chat_id = ? AND b.external_thread_id = '' AND c.status <> 'resolved'
+       ORDER BY b.updated_at DESC LIMIT 1`,
+      [params.channelId, params.externalChatId],
+    );
+    if (byChat) return byChat.conversation_id;
+  }
+  return null;
+}
+
+export async function listTags(): Promise<TagRecord[]> {
+  return query<TagRecord>('SELECT id, name, color FROM lc_tags ORDER BY id ASC');
+}
+
+export async function createTag(name: string, color = '#3b82f6'): Promise<TagRecord> {
+  const clean = name.trim().slice(0, 40);
+  if (!clean) throw new Error('标签名不能为空');
+  const res = await execute('INSERT INTO lc_tags (name, color) VALUES (?, ?)', [clean, color]);
+  return { id: res.insertId, name: clean, color };
+}
+
+export async function deleteTag(id: number): Promise<void> {
+  await execute('DELETE FROM lc_tags WHERE id = ?', [id]);
+}
+
+export async function toggleConversationTag(conversationId: number, tagId: number, attach: boolean): Promise<void> {
+  if (attach) {
+    await execute('INSERT IGNORE INTO lc_conversation_tags (conversation_id, tag_id) VALUES (?, ?)', [
+      conversationId,
+      tagId,
+    ]);
+  } else {
+    await execute('DELETE FROM lc_conversation_tags WHERE conversation_id = ? AND tag_id = ?', [
+      conversationId,
+      tagId,
+    ]);
+  }
+}
+
+export async function listCannedResponses(siteId?: number | null): Promise<CannedResponseRecord[]> {
+  const rows = siteId
+    ? await query<{
+        id: number;
+        site_id: number | null;
+        shortcut: string;
+        title: string;
+        content: string;
+        category: string;
+        sort_order: number;
+      }>('SELECT * FROM lc_canned_responses WHERE site_id IS NULL OR site_id = ? ORDER BY sort_order ASC, id ASC', [
+        siteId,
+      ])
+    : await query<{
+        id: number;
+        site_id: number | null;
+        shortcut: string;
+        title: string;
+        content: string;
+        category: string;
+        sort_order: number;
+      }>('SELECT * FROM lc_canned_responses ORDER BY sort_order ASC, id ASC');
+
+  return rows.map((r) => ({
+    id: r.id,
+    siteId: r.site_id,
+    shortcut: r.shortcut,
+    title: r.title,
+    content: r.content,
+    category: r.category,
+    sortOrder: r.sort_order,
+  }));
+}
+
+export async function createCannedResponse(input: {
+  siteId?: number | null;
+  shortcut: string;
+  title: string;
+  content: string;
+  category?: string;
+}): Promise<CannedResponseRecord> {
+  const res = await execute(
+    `INSERT INTO lc_canned_responses (site_id, shortcut, title, content, category)
+     VALUES (?, ?, ?, ?, ?)`,
+    [
+      input.siteId ?? null,
+      input.shortcut.trim().replace(/^[#/]+/, '').slice(0, 40),
+      input.title.trim().slice(0, 80),
+      input.content.trim(),
+      (input.category || '通用').trim().slice(0, 40),
+    ],
+  );
+  return {
+    id: res.insertId,
+    siteId: input.siteId ?? null,
+    shortcut: input.shortcut.trim(),
+    title: input.title.trim(),
+    content: input.content.trim(),
+    category: input.category || '通用',
+    sortOrder: 0,
+  };
+}
+
+export async function deleteCannedResponse(id: number): Promise<void> {
+  await execute('DELETE FROM lc_canned_responses WHERE id = ?', [id]);
+}

@@ -1,0 +1,928 @@
+'use client';
+
+import Link from 'next/link';
+import { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+
+type Provider = 'dingtalk' | 'wecom' | 'telegram' | 'feishu' | 'slack';
+
+interface ChannelItem {
+  id: number;
+  name: string;
+  provider: Provider;
+  receiveMode: 'stream' | 'polling' | 'webhook' | 'outbound_only';
+  configMasked: Record<string, string>;
+  enabled: boolean;
+  runtimeStatus: 'online' | 'connecting' | 'offline' | 'error';
+  lastError: string;
+  lastHeartbeatAt: string | null;
+}
+
+interface SiteItem {
+  id: number;
+  siteKey: string;
+  name: string;
+  siteSecret?: string;
+  siteSecretMasked: string;
+  allowedOrigins: string[];
+  contextWebhookUrl: string;
+  widgetConfig: {
+    primaryColor: string;
+    position: 'right' | 'left';
+    title: string;
+    subtitle: string;
+    welcomeMessage: string;
+    ticketPrefix: string;
+  };
+  isActive: boolean;
+  channelBindings: Array<{
+    channelId: number;
+    notifyOnNew: boolean;
+    unreadTimeoutSec: number;
+  }>;
+}
+
+interface AgentItem {
+  id: number;
+  username: string;
+  displayName: string;
+  role: 'owner' | 'admin' | 'agent';
+  status: string;
+  isActive: boolean;
+}
+
+interface CannedItem {
+  id: number;
+  shortcut: string;
+  title: string;
+  content: string;
+  category: string;
+}
+
+interface TagItem {
+  id: number;
+  name: string;
+  color: string;
+}
+
+const PROVIDER_META: Record<
+  Provider,
+  {
+    label: string;
+    defaultMode: ChannelItem['receiveMode'];
+    modes: Array<{ value: ChannelItem['receiveMode']; label: string }>;
+    fields: Array<{ key: string; label: string; placeholder?: string; secret?: boolean }>;
+  }
+> = {
+  dingtalk: {
+    label: '钉钉 (DingTalk)',
+    defaultMode: 'stream',
+    modes: [
+      { value: 'stream', label: 'Stream 长连接（推荐，免公网回调）' },
+      { value: 'outbound_only', label: '仅群 Webhook 通知' },
+    ],
+    fields: [
+      { key: 'clientId', label: 'Client ID (AppKey)', placeholder: 'dingxxxxxxxxxxxx' },
+      { key: 'clientSecret', label: 'Client Secret (AppSecret)', secret: true },
+      { key: 'robotCode', label: 'RobotCode（可选，通常同 Client ID）' },
+      { key: 'webhookUrl', label: '群自定义机器人 Webhook（通知用）', placeholder: 'https://oapi.dingtalk.com/robot/send?access_token=...' },
+      { key: 'webhookSecret', label: '群机器人加签密钥（SEC 开头，可选）', secret: true },
+    ],
+  },
+  wecom: {
+    label: '企业微信 (WeCom)',
+    defaultMode: 'webhook',
+    modes: [
+      { value: 'webhook', label: '自建应用加密回调（免 @机器人）' },
+      { value: 'outbound_only', label: '仅群 Webhook 通知' },
+    ],
+    fields: [
+      { key: 'corpId', label: 'CorpID（企业 ID）' },
+      { key: 'agentId', label: 'AgentID（应用 ID）' },
+      { key: 'corpSecret', label: 'CorpSecret（应用密钥）', secret: true },
+      { key: 'token', label: '回调 Token（自建应用接收消息）', secret: true },
+      { key: 'encodingAesKey', label: '回调 EncodingAESKey（43 位）', secret: true },
+      { key: 'toUser', label: '默认接收人（如 @all 或 UserID1|UserID2）', placeholder: '@all' },
+      { key: 'webhookUrl', label: '群机器人 Webhook（可选）', placeholder: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...' },
+    ],
+  },
+  telegram: {
+    label: 'Telegram Bot',
+    defaultMode: 'polling',
+    modes: [
+      { value: 'polling', label: 'Long Polling 长轮询（推荐，免公网回调）' },
+      { value: 'webhook', label: 'HTTP Webhook 回调' },
+    ],
+    fields: [
+      { key: 'botToken', label: 'Bot Token', placeholder: '123456:ABC-DEF...', secret: true },
+      { key: 'chatId', label: '通知目标 Chat ID（群或个人）', placeholder: '-100xxxxxxxxxx' },
+      { key: 'threadId', label: '默认 Topic Thread ID（可选）' },
+      { key: 'apiBaseUrl', label: 'API 反代地址（国内服务器可填反代）', placeholder: 'https://api.telegram.org' },
+      { key: 'webhookSecretToken', label: 'Webhook Secret Token（可选）', secret: true },
+    ],
+  },
+  feishu: {
+    label: '飞书 / Lark',
+    defaultMode: 'webhook',
+    modes: [
+      { value: 'webhook', label: '事件订阅回调（支持话题回复）' },
+      { value: 'outbound_only', label: '仅群 Webhook 通知' },
+    ],
+    fields: [
+      { key: 'domain', label: '平台版本（填 feishu 或 lark）', placeholder: 'feishu' },
+      { key: 'appId', label: 'App ID', placeholder: 'cli_xxxxxxxx' },
+      { key: 'appSecret', label: 'App Secret', secret: true },
+      { key: 'chatId', label: '通知目标 Chat ID (oc_...) 或 Open ID' },
+      { key: 'verificationToken', label: '事件校验 Verification Token', secret: true },
+      { key: 'encryptKey', label: '事件加密 Encrypt Key（可选）', secret: true },
+      { key: 'webhookUrl', label: '群自定义机器人 Webhook（可选）' },
+      { key: 'webhookSecret', label: '群机器人签名密钥（可选）', secret: true },
+    ],
+  },
+  slack: {
+    label: 'Slack',
+    defaultMode: 'stream',
+    modes: [
+      { value: 'stream', label: 'Socket Mode 长连接（免公网回调）' },
+      { value: 'webhook', label: 'Events API HTTP 回调' },
+      { value: 'outbound_only', label: '仅 Incoming Webhook 通知' },
+    ],
+    fields: [
+      { key: 'botToken', label: 'Bot User OAuth Token (xoxb-...)', secret: true },
+      { key: 'appToken', label: 'App-Level Token (xapp-...，Socket Mode 必填)', secret: true },
+      { key: 'channelId', label: '通知频道 Channel ID (C0...)' },
+      { key: 'signingSecret', label: 'Signing Secret（Events API 验签用）', secret: true },
+      { key: 'webhookUrl', label: 'Incoming Webhook URL（可选）' },
+    ],
+  },
+};
+
+export default function AdminPage() {
+  const router = useRouter();
+  const [tab, setTab] = useState<'sites' | 'channels' | 'agents' | 'canned'>('channels');
+  const [sites, setSites] = useState<SiteItem[]>([]);
+  const [channels, setChannels] = useState<ChannelItem[]>([]);
+  const [agents, setAgents] = useState<AgentItem[]>([]);
+  const [canned, setCanned] = useState<CannedItem[]>([]);
+  const [tags, setTags] = useState<TagItem[]>([]);
+  const [toast, setToast] = useState('');
+
+  // Channel Form
+  const [chProvider, setChProvider] = useState<Provider>('dingtalk');
+  const [chName, setChName] = useState('');
+  const [chMode, setChMode] = useState<ChannelItem['receiveMode']>('stream');
+  const [chConfig, setChConfig] = useState<Record<string, string>>({});
+
+  // Site Form
+  const [siteKey, setSiteKey] = useState('');
+  const [siteName, setSiteName] = useState('');
+  const [siteColor, setSiteColor] = useState('#2563eb');
+  const [siteWebhook, setSiteWebhook] = useState('');
+  const [siteOrigins, setSiteOrigins] = useState('*');
+  const [siteChannelIds, setSiteChannelIds] = useState<number[]>([]);
+  const [revealedSecrets, setRevealedSecrets] = useState<Record<number, string>>({});
+
+  // Agent Form
+  const [agUser, setAgUser] = useState('');
+  const [agName, setAgName] = useState('');
+  const [agPass, setAgPass] = useState('');
+  const [agRole, setAgRole] = useState<'admin' | 'agent'>('agent');
+
+  // Canned / Tag Form
+  const [crShortcut, setCrShortcut] = useState('');
+  const [crTitle, setCrTitle] = useState('');
+  const [crContent, setCrContent] = useState('');
+  const [tagName, setTagName] = useState('');
+  const [tagColor, setTagColor] = useState('#2563eb');
+
+  const notify = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(''), 4000);
+  };
+
+  const loadAll = useCallback(async () => {
+    const meRes = await fetch('/api/auth/me');
+    const meJson = (await meRes.json()) as {
+      ok: boolean;
+      data?: { agent: { role: string } | null; needsSetup: boolean };
+    };
+    if (meJson.data?.needsSetup) {
+      router.push('/setup');
+      return;
+    }
+    if (!meJson.data?.agent) {
+      router.push('/login');
+      return;
+    }
+    if (meJson.data.agent.role === 'agent') {
+      router.push('/desk');
+      return;
+    }
+
+    const [sRes, cRes, aRes, crRes, tRes] = await Promise.all([
+      fetch('/api/admin/sites'),
+      fetch('/api/admin/channels'),
+      fetch('/api/admin/agents'),
+      fetch('/api/admin/canned-responses'),
+      fetch('/api/admin/tags'),
+    ]);
+    const [sJ, cJ, aJ, crJ, tJ] = await Promise.all([
+      sRes.json(),
+      cRes.json(),
+      aRes.json(),
+      crRes.json(),
+      tRes.json(),
+    ]);
+    if (sJ.ok) setSites(sJ.data.sites);
+    if (cJ.ok) setChannels(cJ.data.channels);
+    if (aJ.ok) setAgents(aJ.data.agents);
+    if (crJ.ok) setCanned(crJ.data.items);
+    if (tJ.ok) setTags(tJ.data.tags);
+  }, [router]);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:3003';
+
+  const createChannel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch('/api/admin/channels', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: chName || PROVIDER_META[chProvider].label,
+        provider: chProvider,
+        receiveMode: chMode,
+        config: chConfig,
+        enabled: true,
+      }),
+    });
+    const j = (await res.json()) as { ok: boolean; error?: string };
+    if (!j.ok) return notify(j.error || '创建失败');
+    setChName('');
+    setChConfig({});
+    notify('IM 通道已创建并热加载到连接池');
+    void loadAll();
+  };
+
+  const createSite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch('/api/admin/sites', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        siteKey,
+        name: siteName,
+        allowedOrigins: siteOrigins.split('\n').map((s) => s.trim()).filter(Boolean),
+        contextWebhookUrl: siteWebhook,
+        widgetConfig: { primaryColor: siteColor },
+        channelBindings: siteChannelIds.map((channelId) => ({
+          channelId,
+          notifyOnNew: true,
+          unreadTimeoutSec: 30,
+          extraConfig: {},
+        })),
+      }),
+    });
+    const j = (await res.json()) as { ok: boolean; data?: { site: SiteItem }; error?: string };
+    if (!j.ok) return notify(j.error || '创建站点失败');
+    if (j.data?.site.siteSecret) {
+      setRevealedSecrets((prev) => ({ ...prev, [j.data!.site.id]: j.data!.site.siteSecret! }));
+    }
+    setSiteKey('');
+    setSiteName('');
+    setSiteWebhook('');
+    setSiteChannelIds([]);
+    notify('站点已创建');
+    void loadAll();
+  };
+
+  const toggleSiteChannel = async (site: SiteItem, channelId: number) => {
+    const exists = site.channelBindings.some((b) => b.channelId === channelId);
+    const next = exists
+      ? site.channelBindings.filter((b) => b.channelId !== channelId)
+      : [...site.channelBindings, { channelId, notifyOnNew: true, unreadTimeoutSec: 30 }];
+    await fetch(`/api/admin/sites/${site.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channelBindings: next }),
+    });
+    notify('已更新站点绑定的 IM 通道');
+    void loadAll();
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50">
+      <header className="h-14 bg-slate-900 text-white px-6 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <span className="w-7 h-7 rounded-lg bg-blue-500 flex items-center justify-center font-bold text-sm">W</span>
+          <span className="font-bold text-sm">WaaChat 独立管理后台</span>
+          <span className="text-xs text-slate-400">多站点 · 5 大 IM 通道池 · 开源可迁移</span>
+        </div>
+        <div className="flex items-center gap-3 text-xs">
+          <Link href="/desk" className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 font-medium">
+            进入客服工作台
+          </Link>
+        </div>
+      </header>
+
+      {toast && (
+        <div className="fixed top-16 right-6 z-50 bg-slate-900 text-white text-xs px-4 py-2.5 rounded-xl shadow-lg">
+          {toast}
+        </div>
+      )}
+
+      <div className="max-w-6xl mx-auto p-6">
+        <div className="flex gap-2 mb-6 border-b border-slate-200 pb-3">
+          {(
+            [
+              ['channels', `IM 通道池 (${channels.length})`],
+              ['sites', `接入站点 (${sites.length})`],
+              ['agents', `客服账号 (${agents.length})`],
+              ['canned', '快捷话术与标签'],
+            ] as const
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              onClick={() => setTab(k)}
+              className={`px-4 py-2 rounded-lg text-sm font-medium ${
+                tab === k ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {/* Tab 1: IM Channels */}
+        {tab === 'channels' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5">
+              <h2 className="font-semibold text-slate-900 mb-4">新增 IM 机器人通道</h2>
+              <form onSubmit={createChannel} className="space-y-3 text-sm">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">IM 平台</label>
+                  <select
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                    value={chProvider}
+                    onChange={(e) => {
+                      const p = e.target.value as Provider;
+                      setChProvider(p);
+                      setChMode(PROVIDER_META[p].defaultMode);
+                      setChConfig({});
+                    }}
+                  >
+                    {(Object.keys(PROVIDER_META) as Provider[]).map((p) => (
+                      <option key={p} value={p}>
+                        {PROVIDER_META[p].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">通道名称</label>
+                  <input
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                    placeholder="例如：主客服钉钉群 / 海外TG群"
+                    value={chName}
+                    onChange={(e) => setChName(e.target.value)}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">接收模式</label>
+                  <select
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                    value={chMode}
+                    onChange={(e) => setChMode(e.target.value as ChannelItem['receiveMode'])}
+                  >
+                    {PROVIDER_META[chProvider].modes.map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {PROVIDER_META[chProvider].fields.map((f) => (
+                  <div key={f.key}>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">{f.label}</label>
+                    <input
+                      type={f.secret ? 'password' : 'text'}
+                      className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs font-mono"
+                      placeholder={f.placeholder || ''}
+                      value={chConfig[f.key] || ''}
+                      onChange={(e) => setChConfig((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                    />
+                  </div>
+                ))}
+
+                <button
+                  type="submit"
+                  className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm"
+                >
+                  保存并热启动通道
+                </button>
+              </form>
+            </div>
+
+            <div className="lg:col-span-7 space-y-3">
+              {channels.length === 0 && (
+                <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-400">
+                  暂无 IM 通道，请在左侧添加（支持钉钉、企业微信、Telegram、飞书、Slack）
+                </div>
+              )}
+              {channels.map((ch) => (
+                <div key={ch.id} className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-slate-900">{ch.name}</span>
+                      <span className="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                        {PROVIDER_META[ch.provider].label}
+                      </span>
+                      <span
+                        className={`text-xs px-2 py-0.5 rounded-full ${
+                          ch.runtimeStatus === 'online'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : ch.runtimeStatus === 'error'
+                              ? 'bg-red-50 text-red-700'
+                              : 'bg-amber-50 text-amber-700'
+                        }`}
+                      >
+                        ● {ch.runtimeStatus}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-xs">
+                      <button
+                        onClick={async () => {
+                          const r = await fetch(`/api/admin/channels/${ch.id}/test`, { method: 'POST' });
+                          const j = (await r.json()) as { ok: boolean; data?: { ok: boolean; detail: string }; error?: string };
+                          notify(j.data?.detail || j.error || '测试完成');
+                        }}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
+                      >
+                        测试推送
+                      </button>
+                      <button
+                        onClick={async () => {
+                          await fetch(`/api/admin/channels/${ch.id}/reconnect`, { method: 'POST' });
+                          notify('已触发热重连');
+                          setTimeout(() => void loadAll(), 1500);
+                        }}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
+                      >
+                        热重连
+                      </button>
+                      <button
+                        onClick={async () => {
+                          await fetch(`/api/admin/channels/${ch.id}`, {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ enabled: !ch.enabled }),
+                          });
+                          void loadAll();
+                        }}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
+                      >
+                        {ch.enabled ? '停用' : '启用'}
+                      </button>
+                      <button
+                        onClick={async () => {
+                          if (!confirm(`确定删除通道「${ch.name}」？`)) return;
+                          await fetch(`/api/admin/channels/${ch.id}`, { method: 'DELETE' });
+                          void loadAll();
+                        }}
+                        className="px-2.5 py-1 rounded-lg text-red-600 hover:bg-red-50"
+                      >
+                        删除
+                      </button>
+                    </div>
+                  </div>
+                  {ch.lastError && <div className="text-xs text-red-600 bg-red-50 px-3 py-1.5 rounded-lg">{ch.lastError}</div>}
+                  <div className="text-xs text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
+                    <span>模式：{ch.receiveMode}</span>
+                    {ch.lastHeartbeatAt && <span>最后心跳：{ch.lastHeartbeatAt}</span>}
+                    {ch.receiveMode === 'webhook' && (
+                      <span className="font-mono text-blue-600">
+                        回调地址：{origin}/api/webhooks/{ch.provider}/{ch.id}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Tab 2: Sites */}
+        {tab === 'sites' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5">
+              <h2 className="font-semibold text-slate-900 mb-4">新增接入站点</h2>
+              <form onSubmit={createSite} className="space-y-3 text-sm">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">站点标识 (siteKey)</label>
+                  <input
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm font-mono"
+                    placeholder="例如：waayun / crh8"
+                    value={siteKey}
+                    onChange={(e) => setSiteKey(e.target.value)}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">站点显示名称</label>
+                  <input
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                    placeholder="例如：蛙云手机"
+                    value={siteName}
+                    onChange={(e) => setSiteName(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="flex-1">
+                    <label className="block text-xs font-medium text-slate-600 mb-1">主题色</label>
+                    <input
+                      type="color"
+                      className="h-9 w-full border border-slate-200 rounded-lg p-1"
+                      value={siteColor}
+                      onChange={(e) => setSiteColor(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">业务上下文 Webhook URL（可选）</label>
+                  <input
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs font-mono"
+                    placeholder="https://www.waayun.com/api/support/waachat-context"
+                    value={siteWebhook}
+                    onChange={(e) => setSiteWebhook(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">允许嵌入域名（每行一个，* 为不限）</label>
+                  <textarea
+                    rows={2}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs font-mono"
+                    value={siteOrigins}
+                    onChange={(e) => setSiteOrigins(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">绑定 IM 通道（支持多选 / 多站共用）</label>
+                  <div className="space-y-1.5 max-h-32 overflow-y-auto border border-slate-200 rounded-lg p-2">
+                    {channels.map((ch) => (
+                      <label key={ch.id} className="flex items-center gap-2 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={siteChannelIds.includes(ch.id)}
+                          onChange={(e) =>
+                            setSiteChannelIds((prev) =>
+                              e.target.checked ? [...prev, ch.id] : prev.filter((x) => x !== ch.id),
+                            )
+                          }
+                        />
+                        <span>
+                          {ch.name} ({ch.provider})
+                        </span>
+                      </label>
+                    ))}
+                    {channels.length === 0 && <div className="text-xs text-slate-400">请先在「IM 通道池」添加通道</div>}
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm"
+                >
+                  创建站点并生成接入密钥
+                </button>
+              </form>
+            </div>
+
+            <div className="lg:col-span-7 space-y-4">
+              {sites.map((s) => {
+                const fullSecret = revealedSecrets[s.id];
+                const embedSnippet = `<script src="${origin}/widget.js" data-site="${s.siteKey}" data-color="${s.widgetConfig.primaryColor}" defer></script>`;
+                return (
+                  <div key={s.id} className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="w-3 h-3 rounded-full" style={{ backgroundColor: s.widgetConfig.primaryColor }} />
+                        <span className="font-semibold text-slate-900">{s.name}</span>
+                        <span className="text-xs font-mono bg-slate-100 px-2 py-0.5 rounded">{s.siteKey}</span>
+                      </div>
+                      <div className="flex items-center gap-2 text-xs">
+                        <Link
+                          href={`/chat?site=${s.siteKey}`}
+                          target="_blank"
+                          className="px-2.5 py-1 rounded-lg border border-blue-200 text-blue-600 hover:bg-blue-50"
+                        >
+                          预览聊天页
+                        </Link>
+                        <button
+                          onClick={async () => {
+                            const r = await fetch(`/api/admin/sites/${s.id}?reveal=1`);
+                            const j = (await r.json()) as { ok: boolean; data?: { site: SiteItem } };
+                            if (j.ok && j.data?.site.siteSecret) {
+                              setRevealedSecrets((prev) => ({ ...prev, [s.id]: j.data!.site.siteSecret! }));
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
+                        >
+                          查看密钥
+                        </button>
+                        <button
+                          onClick={async () => {
+                            if (!confirm(`确定删除站点「${s.name}」？`)) return;
+                            await fetch(`/api/admin/sites/${s.id}`, { method: 'DELETE' });
+                            void loadAll();
+                          }}
+                          className="px-2.5 py-1 rounded-lg text-red-600 hover:bg-red-50"
+                        >
+                          删除
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="text-xs text-slate-600 space-y-1">
+                      <div>
+                        Site Secret（JWT & Webhook 签名）：
+                        <code className="bg-slate-100 px-1.5 py-0.5 rounded ml-1">
+                          {fullSecret || s.siteSecretMasked}
+                        </code>
+                      </div>
+                      {s.contextWebhookUrl && (
+                        <div>
+                          Context Webhook：<code className="bg-slate-100 px-1.5 py-0.5 rounded">{s.contextWebhookUrl}</code>
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <div className="text-xs font-medium text-slate-600 mb-1">已绑定的 IM 通道（点击切换）：</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {channels.map((ch) => {
+                          const bound = s.channelBindings.some((b) => b.channelId === ch.id);
+                          return (
+                            <button
+                              key={ch.id}
+                              onClick={() => void toggleSiteChannel(s, ch.id)}
+                              className={`text-xs px-2.5 py-1 rounded-full border ${
+                                bound
+                                  ? 'bg-blue-600 text-white border-blue-600'
+                                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                              }`}
+                            >
+                              {bound ? '✓ ' : '+ '}
+                              {ch.name} ({ch.provider})
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="bg-slate-900 text-slate-100 rounded-xl p-3 text-[11px] font-mono overflow-x-auto flex items-center justify-between gap-2">
+                      <code>{embedSnippet}</code>
+                      <button
+                        onClick={() => {
+                          void navigator.clipboard.writeText(embedSnippet);
+                          notify('已复制悬浮窗嵌入代码');
+                        }}
+                        className="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 text-white shrink-0"
+                      >
+                        复制
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Tab 3: Agents */}
+        {tab === 'agents' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5">
+              <h2 className="font-semibold text-slate-900 mb-4">新增客服 / 管理员</h2>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const r = await fetch('/api/admin/agents', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: agUser, displayName: agName, password: agPass, role: agRole }),
+                  });
+                  const j = (await r.json()) as { ok: boolean; error?: string };
+                  if (!j.ok) return notify(j.error || '创建失败');
+                  setAgUser('');
+                  setAgName('');
+                  setAgPass('');
+                  notify('客服账号已创建');
+                  void loadAll();
+                }}
+                className="space-y-3 text-sm"
+              >
+                <input
+                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  placeholder="登录用户名"
+                  value={agUser}
+                  onChange={(e) => setAgUser(e.target.value)}
+                  required
+                />
+                <input
+                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  placeholder="客服昵称"
+                  value={agName}
+                  onChange={(e) => setAgName(e.target.value)}
+                  required
+                />
+                <input
+                  type="password"
+                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  placeholder="登录密码（至少 6 位）"
+                  value={agPass}
+                  onChange={(e) => setAgPass(e.target.value)}
+                  required
+                  minLength={6}
+                />
+                <select
+                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                  value={agRole}
+                  onChange={(e) => setAgRole(e.target.value as 'admin' | 'agent')}
+                >
+                  <option value="agent">普通客服（仅工作台）</option>
+                  <option value="admin">管理员（工作台 + 配置后台）</option>
+                </select>
+                <button type="submit" className="w-full py-2.5 rounded-xl bg-blue-600 text-white font-medium text-sm">
+                  创建账号
+                </button>
+              </form>
+            </div>
+            <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
+              {agents.map((a) => (
+                <div key={a.id} className="p-4 flex items-center justify-between text-sm">
+                  <div>
+                    <div className="font-medium text-slate-900">
+                      {a.displayName} <span className="text-xs text-slate-400">(@{a.username})</span>
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      角色：{a.role} · 状态：{a.status} · {a.isActive ? '启用' : '已停用'}
+                    </div>
+                  </div>
+                  {a.role !== 'owner' && (
+                    <button
+                      onClick={async () => {
+                        await fetch(`/api/admin/agents/${a.id}`, {
+                          method: 'PATCH',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ isActive: !a.isActive }),
+                        });
+                        void loadAll();
+                      }}
+                      className="text-xs px-3 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
+                    >
+                      {a.isActive ? '停用' : '启用'}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Tab 4: Canned Responses & Tags */}
+        {tab === 'canned' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+              <h2 className="font-semibold text-slate-900">快捷话术（工作台输入 / 触发）</h2>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await fetch('/api/admin/canned-responses', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ shortcut: crShortcut, title: crTitle, content: crContent }),
+                  });
+                  setCrShortcut('');
+                  setCrTitle('');
+                  setCrContent('');
+                  notify('快捷话术已添加');
+                  void loadAll();
+                }}
+                className="space-y-2.5 text-sm"
+              >
+                <div className="flex gap-2">
+                  <input
+                    className="w-32 border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
+                    placeholder="触发词 如 hi"
+                    value={crShortcut}
+                    onChange={(e) => setCrShortcut(e.target.value)}
+                    required
+                  />
+                  <input
+                    className="flex-1 border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
+                    placeholder="标题 如 欢迎语"
+                    value={crTitle}
+                    onChange={(e) => setCrTitle(e.target.value)}
+                    required
+                  />
+                </div>
+                <textarea
+                  rows={2}
+                  className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
+                  placeholder="回复正文…"
+                  value={crContent}
+                  onChange={(e) => setCrContent(e.target.value)}
+                  required
+                />
+                <button type="submit" className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs">
+                  添加话术
+                </button>
+              </form>
+              <div className="divide-y divide-slate-100">
+                {canned.map((c) => (
+                  <div key={c.id} className="py-2.5 flex items-start justify-between gap-2 text-xs">
+                    <div>
+                      <div className="font-medium text-slate-800">
+                        /{c.shortcut} · {c.title}
+                      </div>
+                      <div className="text-slate-500 mt-0.5">{c.content}</div>
+                    </div>
+                    <button
+                      onClick={async () => {
+                        await fetch(`/api/admin/canned-responses?id=${c.id}`, { method: 'DELETE' });
+                        void loadAll();
+                      }}
+                      className="text-red-500 hover:underline shrink-0"
+                    >
+                      删除
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+              <h2 className="font-semibold text-slate-900">会话标签</h2>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await fetch('/api/admin/tags', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: tagName, color: tagColor }),
+                  });
+                  setTagName('');
+                  notify('标签已添加');
+                  void loadAll();
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  className="flex-1 border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
+                  placeholder="标签名 如 支付问题 / VIP / 技术故障"
+                  value={tagName}
+                  onChange={(e) => setTagName(e.target.value)}
+                  required
+                />
+                <input
+                  type="color"
+                  className="w-10 h-8 border border-slate-200 rounded-lg p-0.5"
+                  value={tagColor}
+                  onChange={(e) => setTagColor(e.target.value)}
+                />
+                <button type="submit" className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs">
+                  添加
+                </button>
+              </form>
+              <div className="flex flex-wrap gap-2">
+                {tags.map((t) => (
+                  <span
+                    key={t.id}
+                    className="inline-flex items-center gap-1.5 text-xs text-white px-2.5 py-1 rounded-full"
+                    style={{ backgroundColor: t.color }}
+                  >
+                    {t.name}
+                    <button
+                      onClick={async () => {
+                        await fetch(`/api/admin/tags?id=${t.id}`, { method: 'DELETE' });
+                        void loadAll();
+                      }}
+                      className="hover:opacity-75"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

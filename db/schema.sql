@@ -1,0 +1,166 @@
+CREATE TABLE IF NOT EXISTS lc_agents (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  username VARCHAR(64) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  display_name VARCHAR(64) NOT NULL,
+  role ENUM('owner','admin','agent') NOT NULL DEFAULT 'agent',
+  status ENUM('online','away','offline') NOT NULL DEFAULT 'online',
+  max_concurrent_chats INT UNSIGNED NOT NULL DEFAULT 10,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  im_identities_json JSON NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lc_sites (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  site_key VARCHAR(48) NOT NULL UNIQUE,
+  name VARCHAR(80) NOT NULL,
+  site_secret_enc TEXT NOT NULL,
+  allowed_origins TEXT NOT NULL,
+  context_webhook_url VARCHAR(512) NOT NULL DEFAULT '',
+  widget_config_json JSON NULL,
+  business_hours_json JSON NULL,
+  routing_mode ENUM('manual','round_robin','least_busy') NOT NULL DEFAULT 'manual',
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lc_agent_sites (
+  agent_id BIGINT UNSIGNED NOT NULL,
+  site_id BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (agent_id, site_id),
+  CONSTRAINT fk_as_agent FOREIGN KEY (agent_id) REFERENCES lc_agents(id) ON DELETE CASCADE,
+  CONSTRAINT fk_as_site FOREIGN KEY (site_id) REFERENCES lc_sites(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lc_channels (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(80) NOT NULL,
+  provider ENUM('dingtalk','wecom','telegram','feishu','slack') NOT NULL,
+  receive_mode ENUM('stream','polling','webhook','outbound_only') NOT NULL DEFAULT 'stream',
+  config_enc TEXT NOT NULL,
+  enabled TINYINT(1) NOT NULL DEFAULT 1,
+  runtime_status ENUM('online','connecting','offline','error') NOT NULL DEFAULT 'offline',
+  last_error VARCHAR(500) NOT NULL DEFAULT '',
+  last_heartbeat_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lc_site_channels (
+  site_id BIGINT UNSIGNED NOT NULL,
+  channel_id BIGINT UNSIGNED NOT NULL,
+  notify_on_new TINYINT(1) NOT NULL DEFAULT 1,
+  unread_timeout_sec INT UNSIGNED NOT NULL DEFAULT 30,
+  extra_config_json JSON NULL,
+  PRIMARY KEY (site_id, channel_id),
+  CONSTRAINT fk_sc_site FOREIGN KEY (site_id) REFERENCES lc_sites(id) ON DELETE CASCADE,
+  CONSTRAINT fk_sc_channel FOREIGN KEY (channel_id) REFERENCES lc_channels(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lc_visitors (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  site_id BIGINT UNSIGNED NOT NULL,
+  visitor_token VARCHAR(96) NOT NULL,
+  external_user_id VARCHAR(128) NULL,
+  name VARCHAR(80) NOT NULL DEFAULT '访客',
+  email VARCHAR(128) NOT NULL DEFAULT '',
+  phone VARCHAR(48) NOT NULL DEFAULT '',
+  avatar VARCHAR(512) NOT NULL DEFAULT '',
+  meta_json JSON NULL,
+  last_page_url VARCHAR(512) NOT NULL DEFAULT '',
+  is_banned TINYINT(1) NOT NULL DEFAULT 0,
+  last_seen_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_site_token (site_id, visitor_token),
+  KEY idx_site_ext_user (site_id, external_user_id),
+  CONSTRAINT fk_visitor_site FOREIGN KEY (site_id) REFERENCES lc_sites(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lc_conversations (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  ticket_no VARCHAR(40) NOT NULL UNIQUE,
+  site_id BIGINT UNSIGNED NOT NULL,
+  visitor_id BIGINT UNSIGNED NOT NULL,
+  status ENUM('queued','active','resolved','offline') NOT NULL DEFAULT 'queued',
+  assigned_agent_id BIGINT UNSIGNED NULL,
+  assigned_at DATETIME NULL,
+  unread_agent_count INT UNSIGNED NOT NULL DEFAULT 0,
+  unread_visitor_count INT UNSIGNED NOT NULL DEFAULT 0,
+  last_message_preview VARCHAR(240) NOT NULL DEFAULT '',
+  last_message_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  first_response_at DATETIME NULL,
+  resolved_at DATETIME NULL,
+  csat_score TINYINT UNSIGNED NULL,
+  csat_comment VARCHAR(500) NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_conv_desk (status, last_message_at DESC),
+  KEY idx_conv_site (site_id, status, last_message_at DESC),
+  KEY idx_conv_visitor (visitor_id, status),
+  CONSTRAINT fk_conv_site FOREIGN KEY (site_id) REFERENCES lc_sites(id) ON DELETE CASCADE,
+  CONSTRAINT fk_conv_visitor FOREIGN KEY (visitor_id) REFERENCES lc_visitors(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lc_conversation_bindings (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  conversation_id BIGINT UNSIGNED NOT NULL,
+  channel_id BIGINT UNSIGNED NOT NULL,
+  external_chat_id VARCHAR(191) NOT NULL,
+  external_thread_id VARCHAR(191) NOT NULL DEFAULT '',
+  external_msg_id VARCHAR(191) NOT NULL DEFAULT '',
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_binding_target (channel_id, external_chat_id, external_thread_id),
+  KEY idx_binding_conv (conversation_id),
+  KEY idx_binding_msg (channel_id, external_msg_id),
+  CONSTRAINT fk_bind_conv FOREIGN KEY (conversation_id) REFERENCES lc_conversations(id) ON DELETE CASCADE,
+  CONSTRAINT fk_bind_chan FOREIGN KEY (channel_id) REFERENCES lc_channels(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lc_messages (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  conversation_id BIGINT UNSIGNED NOT NULL,
+  sender_type ENUM('visitor','agent','system') NOT NULL,
+  sender_id VARCHAR(64) NOT NULL DEFAULT '',
+  sender_name VARCHAR(80) NOT NULL DEFAULT '',
+  is_internal_note TINYINT(1) NOT NULL DEFAULT 0,
+  msg_type ENUM('text','image','file','system') NOT NULL DEFAULT 'text',
+  content TEXT NOT NULL,
+  attachments_json JSON NULL,
+  source ENUM('web','desk','dingtalk','wecom','telegram','feishu','slack') NOT NULL DEFAULT 'web',
+  external_msg_id VARCHAR(191) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_msg_conv (conversation_id, id),
+  UNIQUE KEY uq_msg_ext (source, external_msg_id),
+  CONSTRAINT fk_msg_conv FOREIGN KEY (conversation_id) REFERENCES lc_conversations(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lc_tags (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(40) NOT NULL UNIQUE,
+  color VARCHAR(20) NOT NULL DEFAULT '#3b82f6',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lc_conversation_tags (
+  conversation_id BIGINT UNSIGNED NOT NULL,
+  tag_id BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (conversation_id, tag_id),
+  CONSTRAINT fk_ct_conv FOREIGN KEY (conversation_id) REFERENCES lc_conversations(id) ON DELETE CASCADE,
+  CONSTRAINT fk_ct_tag FOREIGN KEY (tag_id) REFERENCES lc_tags(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lc_canned_responses (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  site_id BIGINT UNSIGNED NULL,
+  shortcut VARCHAR(40) NOT NULL,
+  title VARCHAR(80) NOT NULL,
+  content TEXT NOT NULL,
+  category VARCHAR(40) NOT NULL DEFAULT '通用',
+  sort_order INT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_canned_site (site_id, sort_order)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
