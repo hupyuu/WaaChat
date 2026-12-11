@@ -186,6 +186,34 @@ export async function updateChannel(
   return updated;
 }
 
+/**
+ * 往通道 config 的某个「逗号分隔列表」字段里追加一个值（幂等、去重、限量）。
+ * 用于钉钉自动登记「带单号回复过的客服 UserID」等场景。
+ */
+export async function appendChannelConfigList(
+  id: number,
+  key: string,
+  value: string,
+  maxItems = 20,
+): Promise<boolean> {
+  const v = (value || '').trim();
+  if (!v || v.length > 128) return false;
+  const current = await getChannelById(id);
+  if (!current) return false;
+  const list = (current.config[key] || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (list.includes(v) || list.length >= maxItems) return false;
+  list.push(v);
+  const next = { ...current.config, [key]: list.join(',') };
+  await execute('UPDATE lc_channels SET config_enc = ? WHERE id = ?', [
+    encryptSecret(JSON.stringify(next)),
+    id,
+  ]);
+  return true;
+}
+
 export async function setChannelRuntimeStatus(
   id: number,
   status: ChannelRuntimeStatus,

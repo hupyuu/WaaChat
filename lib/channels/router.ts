@@ -144,6 +144,11 @@ export async function notifySiteChannelsOnVisitorMessage(params: {
         isNewConversation: params.isNewConversation,
         extraConfig: b.extraConfig,
       });
+      if (!res.ok) {
+        console.error(
+          `[waachat] notify failed channel#${b.channel.id}(${b.channel.provider}) conv#${params.conversationId}: ${res.error || 'unknown'}`,
+        );
+      }
       if (res.ok && res.externalChatId && (res.externalThreadId || res.externalMsgId)) {
         await upsertConversationBinding({
           conversationId: params.conversationId,

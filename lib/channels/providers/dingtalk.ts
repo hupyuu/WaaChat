@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import WebSocket from 'ws';
 import { redisGet, redisSet } from '../../redis';
-import type { ChannelRecord } from '../../repos/channels';
+import { appendChannelConfigList, type ChannelRecord } from '../../repos/channels';
 import {
   buildDefaultNoticeText,
   type ChannelAdapter,
@@ -84,14 +84,60 @@ async function postWebhookMarkdown(webhookUrl: string, secret: string, title: st
   }
 }
 
+function parseUserIds(raw: string | undefined): string[] {
+  return (raw || '')
+    .split(/[,，\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 100);
+}
+
+/**
+ * 企业内部机器人单聊推送（不需要群 Webhook）。
+ * https://open.dingtalk.com/document/orgapp/send-robot-message
+ */
+async function postRobotDirectMarkdown(
+  channel: ChannelRecord,
+  userIds: string[],
+  title: string,
+  text: string,
+): Promise<void> {
+  const clientId = channel.config.clientId?.trim();
+  const clientSecret = channel.config.clientSecret?.trim();
+  const robotCode = channel.config.robotCode?.trim() || clientId;
+  if (!clientId || !clientSecret) throw new Error('缺少 Client ID / Client Secret');
+  if (!robotCode) throw new Error('缺少 robotCode');
+  const token = await getDingTalkAccessToken(clientId, clientSecret);
+  const res = await fetch('https://api.dingtalk.com/v1.0/robot/oToMessages/batchSend', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-acs-dingtalk-access-token': token },
+    body: JSON.stringify({
+      robotCode,
+      userIds,
+      msgKey: 'sampleMarkdown',
+      msgParam: JSON.stringify({ title: title.slice(0, 64), text }),
+    }),
+    signal: AbortSignal.timeout(8_000),
+    cache: 'no-store',
+  });
+  const data = (await res.json().catch(() => ({}))) as { message?: string };
+  if (!res.ok) throw new Error(data.message || `机器人单聊 HTTP ${res.status}`);
+}
+
 export const dingtalkAdapter: ChannelAdapter = {
   provider: 'dingtalk',
 
   async sendNotification(channel: ChannelRecord, payload: OutboundNotifyPayload): Promise<OutboundSendResult> {
     const webhookUrl = payload.extraConfig?.webhookUrl || channel.config.webhookUrl || '';
     const webhookSecret = payload.extraConfig?.webhookSecret || channel.config.webhookSecret || '';
-    if (!webhookUrl) {
-      return { ok: false, error: '未配置钉钉群 Webhook（仅 Stream 接收模式）' };
+    const userIds = parseUserIds(payload.extraConfig?.notifyUserIds || channel.config.notifyUserIds);
+    if (!webhookUrl && userIds.length === 0) {
+      return {
+        ok: false,
+        error:
+          '未配置通知出口：请在通道里填「群 Webhook」或「通知接收人 UserID」；' +
+          '也可以让客服在钉钉里 @机器人 发一条带 #单号 的消息，系统会自动登记该客服。',
+      };
     }
     const title = `${payload.isNewConversation ? '新会话' : '访客消息'} [${payload.siteName}] #${payload.ticketNo}`;
     const md = [
@@ -104,12 +150,29 @@ export const dingtalkAdapter: ChannelAdapter = {
       '',
       `> 钉钉兜底回复：\`@${channel.name} #${payload.ticketNo} 回复内容\`（单聊首次带单号后免输）`,
     ].join('\n');
-    try {
-      await postWebhookMarkdown(webhookUrl, webhookSecret, title, md);
-      return { ok: true };
-    } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    const errors: string[] = [];
+    let sent = 0;
+    if (webhookUrl) {
+      try {
+        await postWebhookMarkdown(webhookUrl, webhookSecret, title, md);
+        sent += 1;
+      } catch (e) {
+        errors.push(`群 Webhook：${e instanceof Error ? e.message : String(e)}`);
+      }
     }
+    if (userIds.length > 0) {
+      try {
+        await postRobotDirectMarkdown(channel, userIds, title, md);
+        sent += 1;
+      } catch (e) {
+        errors.push(`机器人单聊：${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    if (sent === 0) return { ok: false, error: errors.join('；') };
+    if (errors.length > 0) {
+      console.warn(`[waachat][dingtalk#${channel.id}] 部分通知出口失败：${errors.join('；')}`);
+    }
+    return { ok: true };
   },
 
   async sendTest(channel: ChannelRecord): Promise<{ ok: boolean; detail: string }> {
@@ -145,8 +208,22 @@ export const dingtalkAdapter: ChannelAdapter = {
         return { ok: false, detail: `群 Webhook 发送失败：${e instanceof Error ? e.message : String(e)}` };
       }
     }
+    const testUserIds = parseUserIds(channel.config.notifyUserIds);
+    if (testUserIds.length > 0) {
+      try {
+        await postRobotDirectMarkdown(
+          channel,
+          testUserIds,
+          'WaaChat 钉钉测试通知',
+          `### ✅ WaaChat 通道测试成功\n\n通道：**${channel.name}**\n\n接收人：${testUserIds.join('、')}`,
+        );
+        results.push(`机器人单聊测试消息已发送给 ${testUserIds.length} 人`);
+      } catch (e) {
+        return { ok: false, detail: `机器人单聊发送失败：${e instanceof Error ? e.message : String(e)}` };
+      }
+    }
     if (results.length === 0) {
-      return { ok: false, detail: '请至少配置 Client ID/Secret 或群 Webhook' };
+      return { ok: false, detail: '请至少配置 Client ID/Secret、群 Webhook 或通知接收人 UserID' };
     }
     return { ok: true, detail: results.join('；') };
   },
@@ -260,6 +337,17 @@ export const dingtalkAdapter: ChannelAdapter = {
                   if (payload.msgtype !== 'text' || !text) {
                     if (replyFn) await replyFn('目前钉钉兜底回复仅支持文字消息，图片/文件请在 WaaChat 工作台发送。');
                     return;
+                  }
+                  // 自动登记：凡是带 #单号 来回复的钉钉成员，都视为客服，纳入单聊通知接收人
+                  const staffId = payload.senderStaffId?.trim();
+                  if (staffId && /#[A-Z0-9]{2,4}\d{8,14}/i.test(text)) {
+                    void appendChannelConfigList(channel.id, 'notifyUserIds', staffId)
+                      .then((added) => {
+                        if (added) {
+                          console.log(`[waachat][dingtalk#${channel.id}] 已自动登记通知接收人 ${staffId}`);
+                        }
+                      })
+                      .catch(() => {});
                   }
                   await callbacks.onInbound({
                     channelId: channel.id,
