@@ -17,13 +17,29 @@ interface SiteOption {
   siteKey: string;
   name: string;
   color: string;
+  routingMode: 'manual' | 'round_robin' | 'least_busy';
+  autoTransferSec: number;
 }
 
 interface AgentOption {
   id: number;
   displayName: string;
   status: 'online' | 'away' | 'offline';
+  openCount: number;
+  maxConcurrentChats: number;
 }
+
+const AGENT_STATUS_LABEL: Record<string, string> = {
+  online: '在线',
+  away: '暂离',
+  offline: '离线',
+};
+
+const ROUTING_MODE_LABEL: Record<string, string> = {
+  manual: '手动接单',
+  round_robin: '轮询分配',
+  least_busy: '空闲优先',
+};
 
 interface Conversation {
   id: number;
@@ -109,6 +125,7 @@ function DeskInner() {
   const [sites, setSites] = useState<SiteOption[]>([]);
   const [allTags, setAllTags] = useState<Tag[]>([]);
   const [agents, setAgents] = useState<AgentOption[]>([]);
+  const [notice, setNotice] = useState('');
   const [canned, setCanned] = useState<CannedResponse[]>([]);
 
   const [siteFilter, setSiteFilter] = useState<string>('');
@@ -325,6 +342,13 @@ function DeskInner() {
     es.addEventListener('conversation.updated', onEvent);
     es.addEventListener('message.created', onEvent);
 
+    // V1.5 · 批次 3：客服状态变化 / 排队队列变化 → 刷新列表（接待量、分配结果）
+    const onRoutingEvent = () => {
+      void loadList();
+    };
+    es.addEventListener('agent.status', onRoutingEvent);
+    es.addEventListener('queue.updated', onRoutingEvent);
+
     // 访客实时追踪 / Sneak peek
     const onVisitorEvent = (ev: Event) => {
       try {
@@ -384,13 +408,25 @@ function DeskInner() {
     }
   };
 
+  const showNotice = (text: string) => {
+    setNotice(text);
+    setTimeout(() => setNotice((prev) => (prev === text ? '' : prev)), 5000);
+  };
+
   const claimOrTransfer = async (agentId?: number) => {
     if (!selectedId) return;
-    await fetch(`/api/desk/conversations/${selectedId}/claim`, {
+    const res = await fetch(`/api/desk/conversations/${selectedId}/claim`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ agentId }),
     });
+    const json = (await res.json().catch(() => ({ ok: false }))) as { ok: boolean; error?: string };
+    if (!json.ok) {
+      // V1.5 · 批次 3：接待量已满 / 会话刚被别人接走
+      showNotice(json.error || '接单失败');
+      void loadList();
+      return;
+    }
     void loadDetail(selectedId);
     void loadList();
   };
@@ -438,6 +474,10 @@ function DeskInner() {
         )
       : [];
 
+  // V1.5 · 批次 3：我的实时接待量 + 当前会话所属站点的分配方式
+  const myLoad = me ? agents.find((a) => a.id === me.id) : undefined;
+  const activeSite = activeConv ? sites.find((s) => s.id === activeConv.siteId) : undefined;
+
   // Sneak peek：当前会话里访客正在输入的内容（8 秒内有效）
   const activeTyping = selectedId ? typingByConv[selectedId] : undefined;
   const peekText = activeTyping && nowTs - activeTyping.at < 8000 ? activeTyping.text : '';
@@ -460,6 +500,23 @@ function DeskInner() {
           </span>
         </div>
         <div className="flex items-center gap-3 text-xs">
+          {notice && (
+            <span className="px-2.5 py-1 rounded-md bg-amber-500/20 text-amber-200 border border-amber-400/30">
+              {notice}
+            </span>
+          )}
+          {me && myLoad && (
+            <span
+              className={`px-2 py-1 rounded-md border ${
+                myLoad.openCount >= myLoad.maxConcurrentChats
+                  ? 'bg-rose-500/20 text-rose-200 border-rose-400/30'
+                  : 'bg-slate-800 text-slate-300 border-slate-700'
+              }`}
+              title="当前接待中的会话数 / 接待上限"
+            >
+              接待中 {myLoad.openCount}/{myLoad.maxConcurrentChats}
+            </span>
+          )}
           {me && (
             <select
               value={me.status}
@@ -786,8 +843,25 @@ function DeskInner() {
                         : 'bg-emerald-50 text-emerald-700'
                     }`}
                   >
-                    {activeConv.status === 'resolved' ? '已解决' : activeConv.assignedAgentName ? `接待中: ${activeConv.assignedAgentName}` : '待接单'}
+                    {activeConv.status === 'resolved'
+                      ? '已解决'
+                      : activeConv.assignedAgentName
+                        ? `接待中: ${activeConv.assignedAgentName}`
+                        : '待接单'}
                   </span>
+                  {activeSite && activeConv.status !== 'resolved' && (
+                    <span
+                      className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500"
+                      title={
+                        activeSite.autoTransferSec > 0
+                          ? `接单后 ${activeSite.autoTransferSec} 秒无首响会自动转给其他在线客服`
+                          : '未开启超时自动转接'
+                      }
+                    >
+                      {ROUTING_MODE_LABEL[activeSite.routingMode] || '手动接单'}
+                      {activeSite.autoTransferSec > 0 ? ` · ${activeSite.autoTransferSec}s 转接` : ''}
+                    </span>
+                  )}
                 </div>
                 <div className="flex items-center gap-2 text-xs">
                   {activeConv.assignedAgentId !== me?.id && (
@@ -807,11 +881,15 @@ function DeskInner() {
                     className="border border-slate-200 rounded-lg px-2 py-1.5 bg-white text-xs"
                   >
                     <option value="">转接客服…</option>
-                    {agents.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.displayName}
-                      </option>
-                    ))}
+                    {agents.map((a) => {
+                      const full = a.openCount >= a.maxConcurrentChats;
+                      return (
+                        <option key={a.id} value={a.id} disabled={full}>
+                          {a.displayName}（{AGENT_STATUS_LABEL[a.status] || a.status} · {a.openCount}/{a.maxConcurrentChats}
+                          {full ? ' 已满' : ''}）
+                        </option>
+                      );
+                    })}
                   </select>
                   {activeConv.status !== 'resolved' ? (
                     <button

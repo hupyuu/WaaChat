@@ -256,8 +256,8 @@ export async function getOrCreateVisitorConversation(params: {
   }
   const ticketNo = generateTicketNo(params.ticketPrefix);
   const res = await execute(
-    `INSERT INTO lc_conversations (ticket_no, site_id, visitor_id, status, last_message_preview)
-     VALUES (?, ?, ?, 'queued', '')`,
+    `INSERT INTO lc_conversations (ticket_no, site_id, visitor_id, status, last_message_preview, queued_at)
+     VALUES (?, ?, ?, 'queued', '', NOW())`,
     [ticketNo, params.siteId, params.visitorId],
   );
   return { id: res.insertId, ticketNo, isNew: true };
@@ -486,6 +486,7 @@ export async function addMessage(input: {
          SET unread_agent_count = unread_agent_count + 1,
              last_message_preview = ?,
              last_message_at = NOW(),
+             queued_at = CASE WHEN status = 'resolved' THEN NOW() ELSE queued_at END,
              status = CASE WHEN status = 'resolved' THEN 'queued' ELSE status END
          WHERE id = ?`,
         [preview, input.conversationId],

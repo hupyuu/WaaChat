@@ -1,6 +1,7 @@
 import { requireAdmin } from '@/lib/auth';
 import { fail, handleApiError, ok, parseIntId } from '@/lib/http';
 import { deleteAgent, updateAgent } from '@/lib/repos/agents';
+import { triggerRoutingSweep } from '@/lib/repos/routing';
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
@@ -10,10 +11,15 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       displayName?: string;
       role?: 'owner' | 'admin' | 'agent';
       maxConcurrentChats?: number;
+      status?: 'online' | 'away' | 'offline';
       isActive?: boolean;
       password?: string;
     };
     const agent = await updateAgent(id, body);
+    // 接待上限 / 状态 / 启用状态变化后，立刻让排队中的会话重新参与分配
+    if (body.maxConcurrentChats !== undefined || body.status !== undefined || body.isActive !== undefined) {
+      void triggerRoutingSweep().catch(() => {});
+    }
     return ok({ agent });
   } catch (err) {
     return handleApiError(err);

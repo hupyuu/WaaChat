@@ -1,6 +1,7 @@
 import { notifySiteChannelsOnVisitorMessage } from '@/lib/channels/router';
 import { corsHeaders, fail, handleApiError, ok, parseIntId } from '@/lib/http';
 import { publishChatEvent, publishDeskEvent } from '@/lib/realtime';
+import { getQueueInfo, triggerRoutingSweep } from '@/lib/repos/routing';
 import {
   addMessage,
   getConversationById,
@@ -31,8 +32,11 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   try {
     const id = parseIntId((await ctx.params).id);
     const { conv } = await authorizeVisitor(req, id);
-    const messages = await listMessages(conv.id, false);
-    return ok({ conversation: conv, messages }, 200, headers);
+    const [messages, queue] = await Promise.all([
+      listMessages(conv.id, false),
+      getQueueInfo(conv.id, conv.siteId),
+    ]);
+    return ok({ conversation: conv, messages, queue }, 200, headers);
   } catch (err) {
     return handleApiError(err, headers);
   }
@@ -71,6 +75,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       }),
     ]);
 
+    // V1.5 · 批次 3：会话还在排队且无人接手时，立刻跑一轮分配（不等 15 秒的定时清扫）
+    if (!conv.assignedAgentId) {
+      void triggerRoutingSweep().catch(() => {});
+    }
+
     void notifySiteChannelsOnVisitorMessage({
       siteId: conv.siteId,
       conversationId: conv.id,
@@ -81,7 +90,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       isNewConversation: isFirstVisitorMsg,
     });
 
-    return ok({ message }, 201, headers);
+    const queue = await getQueueInfo(conv.id, conv.siteId);
+    return ok({ message, queue }, 201, headers);
   } catch (err) {
     return handleApiError(err, headers);
   }

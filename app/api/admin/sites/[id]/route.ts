@@ -1,4 +1,5 @@
 import { requireAdmin } from '@/lib/auth';
+import { triggerRoutingSweep } from '@/lib/repos/routing';
 import { fail, handleApiError, ok, parseIntId } from '@/lib/http';
 import {
   deleteSite,
@@ -32,11 +33,23 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       contextWebhookUrl?: string;
       widgetConfig?: Partial<WidgetConfig>;
       routingMode?: 'manual' | 'round_robin' | 'least_busy';
+      autoTransferSec?: number;
       isActive?: boolean;
       rotateSecret?: boolean;
       channelBindings?: SiteChannelBinding[];
     };
-    const site = await updateSite(id, body);
+    const site = await updateSite(id, {
+      ...body,
+      routingMode:
+        body.routingMode === 'manual' || body.routingMode === 'round_robin' || body.routingMode === 'least_busy'
+          ? body.routingMode
+          : undefined,
+      autoTransferSec: typeof body.autoTransferSec === 'number' ? body.autoTransferSec : undefined,
+    });
+    // 分配策略变更后立刻跑一轮，让新策略对现有排队会话生效
+    if (body.routingMode !== undefined || body.autoTransferSec !== undefined) {
+      void triggerRoutingSweep().catch(() => {});
+    }
     return ok({ site: sanitizeSiteForAdmin(site, Boolean(body.rotateSecret)) });
   } catch (err) {
     return handleApiError(err);

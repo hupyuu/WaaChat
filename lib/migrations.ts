@@ -39,6 +39,24 @@ export const COLUMN_MIGRATIONS: ColumnMigration[] = [
     column: 'invited_by_agent_id',
     ddl: 'ADD COLUMN `invited_by_agent_id` BIGINT UNSIGNED NULL AFTER `assigned_agent_id`',
   },
+  {
+    name: '20261212_conv_reassign_count',
+    table: 'lc_conversations',
+    column: 'reassign_count',
+    ddl: 'ADD COLUMN `reassign_count` INT UNSIGNED NOT NULL DEFAULT 0',
+  },
+  {
+    name: '20261212_site_auto_transfer_sec',
+    table: 'lc_sites',
+    column: 'auto_transfer_sec',
+    ddl: 'ADD COLUMN `auto_transfer_sec` INT UNSIGNED NOT NULL DEFAULT 120',
+  },
+  {
+    name: '20261212_conv_queued_at',
+    table: 'lc_conversations',
+    column: 'queued_at',
+    ddl: 'ADD COLUMN `queued_at` DATETIME NULL',
+  },
 ];
 
 export const INDEX_MIGRATIONS: IndexMigration[] = [
@@ -47,6 +65,12 @@ export const INDEX_MIGRATIONS: IndexMigration[] = [
     table: 'lc_conversations',
     index: 'idx_conv_created',
     ddl: 'ADD KEY `idx_conv_created` (`created_at`)',
+  },
+  {
+    name: '20261212_conv_routing',
+    table: 'lc_conversations',
+    index: 'idx_conv_routing',
+    ddl: 'ADD KEY `idx_conv_routing` (`status`, `assigned_agent_id`, `assigned_at`)',
   },
 ];
 

@@ -35,6 +35,8 @@ interface SiteItem {
     welcomeMessage: string;
     ticketPrefix: string;
   };
+  routingMode: 'manual' | 'round_robin' | 'least_busy';
+  autoTransferSec: number;
   isActive: boolean;
   channelBindings: Array<{
     channelId: number;
@@ -49,6 +51,7 @@ interface AgentItem {
   displayName: string;
   role: 'owner' | 'admin' | 'agent';
   status: string;
+  maxConcurrentChats: number;
   isActive: boolean;
 }
 
@@ -208,6 +211,8 @@ export default function AdminPage() {
   const [siteWebhook, setSiteWebhook] = useState('');
   const [siteOrigins, setSiteOrigins] = useState('*');
   const [siteChannelIds, setSiteChannelIds] = useState<number[]>([]);
+  const [siteRoutingMode, setSiteRoutingMode] = useState<'manual' | 'round_robin' | 'least_busy'>('manual');
+  const [siteAutoTransfer, setSiteAutoTransfer] = useState(120);
   const [revealedSecrets, setRevealedSecrets] = useState<Record<number, string>>({});
 
   // Agent Form
@@ -215,6 +220,7 @@ export default function AdminPage() {
   const [agName, setAgName] = useState('');
   const [agPass, setAgPass] = useState('');
   const [agRole, setAgRole] = useState<'admin' | 'agent'>('agent');
+  const [agMax, setAgMax] = useState('10');
 
   // Canned / Tag Form
   const [crShortcut, setCrShortcut] = useState('');
@@ -390,6 +396,8 @@ export default function AdminPage() {
         allowedOrigins: siteOrigins.split('\n').map((s) => s.trim()).filter(Boolean),
         contextWebhookUrl: siteWebhook,
         widgetConfig: { primaryColor: siteColor },
+        routingMode: siteRoutingMode,
+        autoTransferSec: siteAutoTransfer,
         channelBindings: siteChannelIds.map((channelId) => ({
           channelId,
           notifyOnNew: true,
@@ -408,6 +416,21 @@ export default function AdminPage() {
     setSiteWebhook('');
     setSiteChannelIds([]);
     notify('站点已创建');
+    void loadAll();
+  };
+
+  const updateSiteRouting = async (
+    site: SiteItem,
+    patch: { routingMode?: SiteItem['routingMode']; autoTransferSec?: number },
+  ) => {
+    const res = await fetch(`/api/admin/sites/${site.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    const j = (await res.json()) as { ok: boolean; error?: string };
+    if (!j.ok) return notify(j.error || '更新分配策略失败');
+    notify('分配策略已更新，已对当前排队会话生效');
     void loadAll();
   };
 
@@ -684,6 +707,31 @@ export default function AdminPage() {
                     onChange={(e) => setSiteOrigins(e.target.value)}
                   />
                 </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">会话分配方式</label>
+                    <select
+                      className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white"
+                      value={siteRoutingMode}
+                      onChange={(e) => setSiteRoutingMode(e.target.value as SiteItem['routingMode'])}
+                    >
+                      <option value="manual">手动接单（客服自己抢）</option>
+                      <option value="round_robin">轮询分配（按上次接单时间）</option>
+                      <option value="least_busy">空闲优先（谁最闲给谁）</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">接单后无响应自动转接（秒，0=关闭）</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={86400}
+                      className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                      value={siteAutoTransfer}
+                      onChange={(e) => setSiteAutoTransfer(Math.max(0, Number(e.target.value) || 0))}
+                    />
+                  </div>
+                </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">绑定 IM 通道（支持多选 / 多站共用）</label>
                   <div className="space-y-1.5 max-h-32 overflow-y-auto border border-slate-200 rounded-lg p-2">
@@ -797,6 +845,47 @@ export default function AdminPage() {
                       </div>
                     </div>
 
+                    <div className="border border-slate-200 rounded-xl p-3 bg-slate-50/60">
+                      <div className="text-xs font-medium text-slate-700 mb-2">会话分配策略（V1.5 智能分配）</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                        <div className="sm:col-span-6">
+                          <label className="block text-[11px] text-slate-500 mb-1">分配方式</label>
+                          <select
+                            className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white"
+                            value={s.routingMode || 'manual'}
+                            onChange={(e) =>
+                              void updateSiteRouting(s, { routingMode: e.target.value as SiteItem['routingMode'] })
+                            }
+                          >
+                            <option value="manual">手动接单（客服自己抢）</option>
+                            <option value="round_robin">轮询分配（按上次接单时间）</option>
+                            <option value="least_busy">空闲优先（谁最闲给谁）</option>
+                          </select>
+                        </div>
+                        <div className="sm:col-span-4">
+                          <label className="block text-[11px] text-slate-500 mb-1">无响应自动转接（秒，0=关闭）</label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={86400}
+                            defaultValue={s.autoTransferSec ?? 120}
+                            onBlur={(e) => {
+                              const v = Math.max(0, Number(e.target.value) || 0);
+                              if (v !== (s.autoTransferSec ?? 120)) void updateSiteRouting(s, { autoTransferSec: v });
+                            }}
+                            className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white"
+                          />
+                        </div>
+                        <div className="sm:col-span-2 text-[11px] text-slate-500">
+                          {s.routingMode === 'manual' ? '需人工接单' : '访客发消息即自动分配'}
+                        </div>
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-2">
+                        仅「在线」且未超接待上限的客服参与分配；客服离线或超时未首响的会话会自动转给其他在线客服
+                        （最多自动流转 3 次），都不可用时退回队列并给访客显示排队位次。
+                      </div>
+                    </div>
+
                     <div className="bg-slate-900 text-slate-100 rounded-xl p-3 text-[11px] font-mono overflow-x-auto flex items-center justify-between gap-2">
                       <code>{embedSnippet}</code>
                       <button
@@ -827,7 +916,13 @@ export default function AdminPage() {
                   const r = await fetch('/api/admin/agents', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ username: agUser, displayName: agName, password: agPass, role: agRole }),
+                    body: JSON.stringify({
+                      username: agUser,
+                      displayName: agName,
+                      password: agPass,
+                      role: agRole,
+                      maxConcurrentChats: Math.max(1, Math.min(100, Number(agMax) || 10)),
+                    }),
                   });
                   const j = (await r.json()) as { ok: boolean; error?: string };
                   if (!j.ok) return notify(j.error || '创建失败');
@@ -870,6 +965,17 @@ export default function AdminPage() {
                   <option value="agent">普通客服（仅工作台）</option>
                   <option value="admin">管理员（工作台 + 配置后台）</option>
                 </select>
+                <label className="block text-xs text-slate-500">
+                  同时接待上限（V1.5 智能分配用，1–100）
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    className="mt-1 w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
+                    value={agMax}
+                    onChange={(e) => setAgMax(e.target.value)}
+                  />
+                </label>
                 <button type="submit" className="w-full py-2.5 rounded-xl bg-blue-600 text-white font-medium text-sm">
                   创建账号
                 </button>
@@ -886,21 +992,44 @@ export default function AdminPage() {
                       角色：{a.role} · 状态：{a.status} · {a.isActive ? '启用' : '已停用'}
                     </div>
                   </div>
-                  {a.role !== 'owner' && (
-                    <button
-                      onClick={async () => {
-                        await fetch(`/api/admin/agents/${a.id}`, {
-                          method: 'PATCH',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ isActive: !a.isActive }),
-                        });
-                        void loadAll();
-                      }}
-                      className="text-xs px-3 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
-                    >
-                      {a.isActive ? '停用' : '启用'}
-                    </button>
-                  )}
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs text-slate-500 flex items-center gap-1.5">
+                      接待上限
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        defaultValue={a.maxConcurrentChats ?? 10}
+                        onBlur={async (e) => {
+                          const v = Math.max(1, Math.min(100, Number(e.target.value) || 10));
+                          if (v === (a.maxConcurrentChats ?? 10)) return;
+                          await fetch(`/api/admin/agents/${a.id}`, {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ maxConcurrentChats: v }),
+                          });
+                          notify('接待上限已更新');
+                          void loadAll();
+                        }}
+                        className="w-16 border border-slate-200 rounded-lg px-2 py-1 text-xs"
+                      />
+                    </label>
+                    {a.role !== 'owner' && (
+                      <button
+                        onClick={async () => {
+                          await fetch(`/api/admin/agents/${a.id}`, {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ isActive: !a.isActive }),
+                          });
+                          void loadAll();
+                        }}
+                        className="text-xs px-3 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
+                      >
+                        {a.isActive ? '停用' : '启用'}
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>

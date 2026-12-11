@@ -40,6 +40,8 @@ export interface SiteRecord {
   contextWebhookUrl: string;
   widgetConfig: WidgetConfig;
   routingMode: 'manual' | 'round_robin' | 'least_busy';
+  /** 客服接单后多久没首响就自动转走/退回队列（秒）；0 = 关闭 */
+  autoTransferSec: number;
   isActive: boolean;
   channelBindings: SiteChannelBinding[];
   createdAt: string;
@@ -55,6 +57,7 @@ interface SiteRow {
   context_webhook_url: string;
   widget_config_json: WidgetConfig | string | null;
   routing_mode: 'manual' | 'round_robin' | 'least_busy';
+  auto_transfer_sec?: number | null;
   is_active: number;
   created_at: string;
   updated_at: string;
@@ -66,6 +69,14 @@ interface SiteChannelRow {
   notify_on_new: number;
   unread_timeout_sec: number;
   extra_config_json: Record<string, string> | string | null;
+}
+
+/** 0 = 关闭；上限 24 小时，避免误填把会话永远挂着 */
+function clampAutoTransferSec(raw: number | undefined, fallback = 120): number {
+  if (raw === undefined || raw === null || Number.isNaN(Number(raw))) return fallback;
+  const n = Math.floor(Number(raw));
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(n, 86400);
 }
 
 function maskSecret(secret: string): string {
@@ -115,6 +126,7 @@ function mapRow(row: SiteRow, bindings: SiteChannelBinding[]): SiteRecord {
     contextWebhookUrl: row.context_webhook_url || '',
     widgetConfig: parseWidgetConfig(row.widget_config_json),
     routingMode: row.routing_mode,
+    autoTransferSec: Math.max(0, Number(row.auto_transfer_sec ?? 120) || 0),
     isActive: Boolean(row.is_active),
     channelBindings: bindings,
     createdAt: row.created_at,
@@ -178,6 +190,7 @@ export async function createSite(input: {
   contextWebhookUrl?: string;
   widgetConfig?: Partial<WidgetConfig>;
   routingMode?: 'manual' | 'round_robin' | 'least_busy';
+  autoTransferSec?: number;
   channelBindings?: SiteChannelBinding[];
   siteSecret?: string;
 }): Promise<SiteRecord> {
@@ -196,8 +209,8 @@ export async function createSite(input: {
   };
 
   const res = await execute(
-    `INSERT INTO lc_sites (site_key, name, site_secret_enc, allowed_origins, context_webhook_url, widget_config_json, routing_mode)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO lc_sites (site_key, name, site_secret_enc, allowed_origins, context_webhook_url, widget_config_json, routing_mode, auto_transfer_sec)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       siteKey,
       input.name.trim() || siteKey,
@@ -206,6 +219,7 @@ export async function createSite(input: {
       (input.contextWebhookUrl ?? '').trim(),
       JSON.stringify(widgetConfig),
       input.routingMode ?? 'manual',
+      clampAutoTransferSec(input.autoTransferSec),
     ],
   );
   if (input.channelBindings) {
@@ -224,6 +238,7 @@ export async function updateSite(
     contextWebhookUrl?: string;
     widgetConfig?: Partial<WidgetConfig>;
     routingMode?: 'manual' | 'round_robin' | 'least_busy';
+    autoTransferSec?: number;
     isActive?: boolean;
     rotateSecret?: boolean;
     channelBindings?: SiteChannelBinding[];
@@ -253,6 +268,10 @@ export async function updateSite(
   if (input.routingMode !== undefined) {
     sets.push('routing_mode = ?');
     params.push(input.routingMode);
+  }
+  if (input.autoTransferSec !== undefined) {
+    sets.push('auto_transfer_sec = ?');
+    params.push(clampAutoTransferSec(input.autoTransferSec));
   }
   if (input.isActive !== undefined) {
     sets.push('is_active = ?');
@@ -300,6 +319,7 @@ export function sanitizeSiteForAdmin(site: SiteRecord, revealSecret = false) {
     contextWebhookUrl: site.contextWebhookUrl,
     widgetConfig: site.widgetConfig,
     routingMode: site.routingMode,
+    autoTransferSec: site.autoTransferSec,
     isActive: site.isActive,
     channelBindings: site.channelBindings,
     createdAt: site.createdAt,

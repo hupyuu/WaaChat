@@ -7,6 +7,7 @@ import {
   upsertVisitor,
 } from '@/lib/repos/conversations';
 import { getSiteByKey } from '@/lib/repos/sites';
+import { getQueueInfo } from '@/lib/repos/routing';
 
 export async function OPTIONS(req: Request) {
   return new Response(null, { status: 204, headers: corsHeaders(req.headers.get('origin')) });
@@ -78,6 +79,8 @@ export async function POST(req: Request) {
       getConversationById(convRef.id),
       listMessages(convRef.id, false),
     ]);
+    // V1.5 · 批次 3：访客侧排队信息（只读）
+    const queue = await getQueueInfo(convRef.id, site.id);
 
     return ok(
       {
@@ -97,6 +100,7 @@ export async function POST(req: Request) {
         },
         conversation,
         messages,
+        queue,
       },
       200,
       headers,

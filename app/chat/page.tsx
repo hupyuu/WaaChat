@@ -21,6 +21,15 @@ interface ChatMessage {
   createdAt: string;
 }
 
+interface QueueInfo {
+  status: string;
+  queued: boolean;
+  /** 1 = 下一个被接待；不在队列里为 0 */
+  position: number;
+  waitingCount: number;
+  assignedAgentName: string | null;
+}
+
 interface SessionData {
   site: {
     id: number;
@@ -45,6 +54,8 @@ interface SessionData {
     csatScore: number | null;
   };
   messages: ChatMessage[];
+  /** V1.5 · 批次 3：排队信息（手动接单 / 暂无可用客服时才会 queued） */
+  queue?: QueueInfo | null;
 }
 
 function ChatInner() {
@@ -65,6 +76,7 @@ function ChatInner() {
   const [csatDone, setCsatDone] = useState(false);
   /** 自动问候语（由宿主页面 widget.js 的触发器 postMessage 过来，不落库、不算真实消息） */
   const [greeting, setGreeting] = useState<{ agentName: string; message: string } | null>(null);
+  const [queue, setQueue] = useState<QueueInfo | null>(null);
 
   const listRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -141,6 +153,7 @@ function ChatInner() {
         window.localStorage.setItem(storageKey, json.data.visitor.visitorToken);
         setSession(json.data);
         setMessages(json.data.messages || []);
+        setQueue(json.data.queue ?? null);
         setCsatDone(Boolean(json.data.conversation.csatScore));
         scrollToBottom();
       } catch (e) {
@@ -167,11 +180,12 @@ function ChatInner() {
         });
         const json = (await res.json()) as {
           ok: boolean;
-          data?: { conversation: SessionData['conversation']; messages: ChatMessage[] };
+          data?: { conversation: SessionData['conversation']; messages: ChatMessage[]; queue?: QueueInfo | null };
         };
         if (json.ok && json.data) {
           setMessages(json.data.messages);
           setSession((prev) => (prev ? { ...prev, conversation: json.data!.conversation } : prev));
+          if ('queue' in json.data) setQueue(json.data.queue ?? null);
           scrollToBottom();
         }
       } catch {
@@ -208,6 +222,42 @@ function ChatInner() {
     return () => es.close();
   }, [session?.conversation.id, session?.visitor.visitorToken, isEmbed, scrollToBottom]);
 
+  /** V1.5 · 批次 3：排队中每 10 秒刷新一次位次（被自动分配 / 客服接单后横幅自动消失） */
+  useEffect(() => {
+    if (!session || !queue?.queued) return;
+    const convId = session.conversation.id;
+    const vt = session.visitor.visitorToken;
+    const siteKey = session.site.siteKey;
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const qs = new URLSearchParams({ siteKey, visitorToken: vt, conversationId: String(convId) });
+        const res = await fetch(`/api/chat/queue?${qs.toString()}`, { headers: { 'X-Visitor-Token': vt } });
+        const json = (await res.json()) as { ok: boolean; data?: QueueInfo };
+        if (!cancelled && json.ok && json.data) {
+          setQueue(json.data);
+          if (json.data.assignedAgentName) {
+            setSession((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    conversation: { ...prev.conversation, status: json.data!.status },
+                  }
+                : prev,
+            );
+          }
+        }
+      } catch {
+        // ignore
+      }
+    };
+    const timer = setInterval(() => void poll(), 10000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [session?.conversation.id, session?.visitor.visitorToken, session?.site.siteKey, queue?.queued]);
+
   const sendMessage = async (content: string, attachments: Attachment[] = []) => {
     if (!session || sending) return;
     if (!content.trim() && attachments.length === 0) return;
@@ -221,8 +271,13 @@ function ChatInner() {
         },
         body: JSON.stringify({ content, attachments }),
       });
-      const json = (await res.json()) as { ok: boolean; data?: { message: ChatMessage }; error?: string };
+      const json = (await res.json()) as {
+        ok: boolean;
+        data?: { message: ChatMessage; queue?: QueueInfo | null };
+        error?: string;
+      };
       if (!json.ok) throw new Error(json.error || '发送失败');
+      if (json.data && 'queue' in json.data) setQueue(json.data.queue ?? null);
       if (json.data?.message) {
         setMessages((prev) => (prev.some((x) => x.id === json.data!.message.id) ? prev : [...prev, json.data!.message]));
         scrollToBottom();
@@ -314,6 +369,16 @@ function ChatInner() {
         </div>
       </div>
 
+      {queue?.queued && session?.conversation.status !== 'resolved' && (
+        <div className="px-4 py-2 bg-amber-50 border-b border-amber-200 text-xs text-amber-900 flex items-center gap-2 shrink-0">
+          <span className="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
+          <span>
+            正在为您排队，当前第 <b>{Math.max(1, queue.position)}</b> 位
+            {queue.waitingCount > 1 ? `（共 ${queue.waitingCount} 人在等待）` : ''}，客服接入后会第一时间回复您。
+          </span>
+        </div>
+      )}
+
       <div ref={listRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50">
         {session?.site.widgetConfig.welcomeMessage && (
           <div className="flex justify-start">
@@ -336,6 +401,16 @@ function ChatInner() {
 
         {messages.map((m) => {
           const isVisitor = m.senderType === 'visitor';
+          // V1.5 · 批次 3：系统消息（分配 / 转接 / 排队提示）居中灰字，不占用气泡
+          if (m.senderType === 'system') {
+            return (
+              <div key={m.id} className="flex justify-center">
+                <div className="max-w-[86%] text-[11px] text-slate-500 bg-slate-200/60 rounded-full px-3 py-1 text-center">
+                  {m.content}
+                </div>
+              </div>
+            );
+          }
           return (
             <div key={m.id} className={`flex flex-col ${isVisitor ? 'items-end' : 'items-start'}`}>
               <div className="text-[11px] text-slate-400 mb-1 px-1">

@@ -5,6 +5,9 @@ export async function register() {
     try {
       await ensureSchema();
       await startChannelPool();
+      // V1.5 · 批次 3：超时转接 + 排队自动分配的定时清扫
+      const { startRoutingWorker } = await import('./lib/repos/routing');
+      startRoutingWorker();
     } catch (err) {
       console.error('[waachat] instrumentation init error:', err);
     }

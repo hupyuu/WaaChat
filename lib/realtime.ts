@@ -14,7 +14,10 @@ export interface RealtimeEvent {
     | 'visitor.typing'
     | 'visitor.left'
     | 'invite'
-    | 'agent.typing';
+    | 'agent.typing'
+    // V1.5 · 客服状态 / 智能分配
+    | 'agent.status'
+    | 'queue.updated';
   conversationId?: number;
   siteId?: number;
   visitorId?: number;
