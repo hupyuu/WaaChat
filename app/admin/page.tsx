@@ -457,6 +457,9 @@ export default function AdminPage() {
           <span className="text-xs text-slate-400">多站点 · 5 大 IM 通道池 · 开源可迁移</span>
         </div>
         <div className="flex items-center gap-3 text-xs">
+          <Link href="/admin/reports" className="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 font-medium">
+            数据报表
+          </Link>
           <Link href="/desk" className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 font-medium">
             进入客服工作台
           </Link>

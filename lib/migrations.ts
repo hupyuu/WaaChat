@@ -72,6 +72,18 @@ export const INDEX_MIGRATIONS: IndexMigration[] = [
     index: 'idx_conv_routing',
     ddl: 'ADD KEY `idx_conv_routing` (`status`, `assigned_agent_id`, `assigned_at`)',
   },
+  {
+    name: '20261213_conv_site_created',
+    table: 'lc_conversations',
+    index: 'idx_conv_site_created',
+    ddl: 'ADD KEY `idx_conv_site_created` (`site_id`, `created_at`)',
+  },
+  {
+    name: '20261213_msg_created',
+    table: 'lc_messages',
+    index: 'idx_msg_created',
+    ddl: 'ADD KEY `idx_msg_created` (`created_at`)',
+  },
 ];
 
 async function tableExists(pool: Pool, table: string): Promise<boolean> {
