@@ -69,6 +69,12 @@ export const COLUMN_MIGRATIONS: ColumnMigration[] = [
     column: 'recalled_at',
     ddl: 'ADD COLUMN `recalled_at` DATETIME NULL AFTER `edited_at`',
   },
+  {
+    name: '20261215_visitor_note',
+    table: 'lc_visitors',
+    column: 'note',
+    ddl: "ADD COLUMN `note` VARCHAR(1000) NOT NULL DEFAULT '' AFTER `meta_json`",
+  },
 ];
 
 export const INDEX_MIGRATIONS: IndexMigration[] = [

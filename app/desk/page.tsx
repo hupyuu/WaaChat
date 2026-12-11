@@ -139,6 +139,988 @@ function formatDuration(sec: number): string {
   return `${h} 小时 ${m % 60} 分`;
 }
 
+// ------------------------------------------------------------------
+// V1.5 · 批次 6：历史搜索 / 访客档案 / 导出与邮件发送
+// ------------------------------------------------------------------
+
+type ConvStatus = 'queued' | 'active' | 'resolved' | 'offline';
+
+const CONV_STATUS_LABEL: Record<ConvStatus, string> = {
+  queued: '排队中',
+  active: '接待中',
+  resolved: '已解决',
+  offline: '离线留言',
+};
+
+interface SearchMatch {
+  messageId: number;
+  senderType: 'visitor' | 'agent' | 'system';
+  senderName: string;
+  isInternalNote: boolean;
+  snippet: string;
+  createdAt: string;
+}
+
+interface SearchResultItem {
+  conversationId: number;
+  ticketNo: string;
+  siteId: number;
+  siteName: string;
+  siteColor: string;
+  status: ConvStatus;
+  visitorId: number;
+  visitorName: string;
+  visitorEmail: string;
+  assignedAgentName: string | null;
+  lastMessagePreview: string;
+  lastMessageAt: string;
+  createdAt: string;
+  matchType: 'message' | 'conversation';
+  matchCount: number;
+  matches: SearchMatch[];
+}
+
+interface SearchResponse {
+  query: string;
+  total: number;
+  truncated: boolean;
+  from: string;
+  to: string;
+  results: SearchResultItem[];
+}
+
+interface VisitorSessionItem {
+  sessionKey: string;
+  pageUrl: string;
+  pageTitle: string;
+  referrer: string;
+  device: string;
+  browser: string;
+  os: string;
+  ip: string;
+  startedAt: string;
+  lastSeenAt: string;
+  onlineSeconds: number;
+  isOnline: boolean;
+}
+
+interface VisitorProfileData {
+  visitor: {
+    id: number;
+    siteId: number;
+    siteKey: string;
+    siteName: string;
+    siteColor: string;
+    visitorToken: string;
+    externalUserId: string | null;
+    name: string;
+    email: string;
+    phone: string;
+    avatar: string;
+    note: string;
+    meta: Record<string, unknown>;
+    lastPageUrl: string;
+    isBanned: boolean;
+    isOnline: boolean;
+    createdAt: string;
+    lastSeenAt: string;
+  };
+  stats: {
+    conversationCount: number;
+    openCount: number;
+    resolvedCount: number;
+    firstConversationAt: string | null;
+    lastConversationAt: string | null;
+    visitorMessages: number;
+    agentMessages: number;
+    csatCount: number;
+    csatAvg: number | null;
+    sessionCount: number;
+    pageviewCount: number;
+  };
+  conversations: Conversation[];
+  sessions: VisitorSessionItem[];
+  pageviews: Array<{ url: string; title: string; at: string }>;
+}
+
+interface MailStatus {
+  configured: boolean;
+  host: string;
+  port: number;
+  secure: boolean;
+  from: string;
+  auth: boolean;
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** 关键词高亮：大小写不敏感，所有命中都包 <mark> */
+function highlightText(text: string, keyword: string): React.ReactNode {
+  const kw = keyword.trim();
+  if (!kw || !text) return text;
+  const re = new RegExp(escapeRegExp(kw), 'gi');
+  const parts: React.ReactNode[] = [];
+  let last = 0;
+  let m: RegExpExecArray | null;
+  let guard = 0;
+  while ((m = re.exec(text)) && guard < 500) {
+    guard += 1;
+    if (m[0].length === 0) {
+      re.lastIndex += 1;
+      continue;
+    }
+    if (m.index > last) parts.push(text.slice(last, m.index));
+    parts.push(
+      <mark key={`${m.index}-${guard}`} className="bg-amber-200 text-amber-950 rounded px-0.5">
+        {m[0]}
+      </mark>,
+    );
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return parts.length ? parts : text;
+}
+
+function senderRoleLabel(senderType: 'visitor' | 'agent' | 'system'): string {
+  return senderType === 'visitor' ? '访客' : senderType === 'agent' ? '客服' : '系统';
+}
+
+/** 从 Content-Disposition 里取文件名（优先 filename*=UTF-8''…） */
+function parseContentDispositionFilename(header: string | null): string | null {
+  if (!header) return null;
+  const star = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(header);
+  if (star) {
+    const raw = star[1].trim().replace(/^"|"$/g, '');
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  }
+  const quoted = /filename\s*=\s*"([^"]+)"/i.exec(header);
+  if (quoted) return quoted[1].trim();
+  const plain = /filename\s*=\s*([^;]+)/i.exec(header);
+  return plain ? plain[1].trim() : null;
+}
+
+/** 弹窗 / 抽屉通用：Esc 关闭 + 打开时锁住页面背景滚动 */
+function useDialogBehavior(open: boolean, onClose: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [open, onClose]);
+}
+
+interface HistorySearchPanelProps {
+  sites: SiteOption[];
+  onClose: () => void;
+  onOpenConversation: (conversationId: number) => void;
+}
+
+function HistorySearchPanel({ sites, onClose, onOpenConversation }: HistorySearchPanelProps) {
+  const [keyword, setKeyword] = useState('');
+  const [siteId, setSiteId] = useState('');
+  const [status, setStatus] = useState<string>('all');
+  const [assigned, setAssigned] = useState<string>('all');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [internal, setInternal] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<SearchResponse | null>(null);
+  const [searched, setSearched] = useState(false);
+
+  useDialogBehavior(true, onClose);
+
+  const runSearch = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const qs = new URLSearchParams();
+      qs.set('q', keyword.trim());
+      if (siteId) qs.set('siteId', siteId);
+      qs.set('status', status);
+      qs.set('assigned', assigned);
+      if (from) qs.set('from', from);
+      if (to) qs.set('to', to);
+      qs.set('internal', internal ? '1' : '0');
+      qs.set('limit', '30');
+      const res = await fetch(withBase(`/api/desk/search?${qs.toString()}`));
+      const json = (await res.json()) as { ok: boolean; data?: SearchResponse; error?: string };
+      if (!res.ok || !json.ok || !json.data) {
+        setError(json.error || '搜索失败，请稍后重试');
+        setResult(null);
+        setSearched(true);
+        return;
+      }
+      setResult(json.data);
+      setSearched(true);
+    } catch {
+      setError('搜索失败，请稍后重试');
+      setResult(null);
+      setSearched(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [keyword, siteId, status, assigned, from, to, internal]);
+
+  return (
+    <div className="fixed inset-0 z-50 flex">
+      <div className="fixed inset-0 bg-slate-900/40" onClick={onClose} />
+      <div
+        role="dialog"
+        aria-label="历史搜索"
+        className="relative z-10 h-full w-96 max-w-full bg-white shadow-xl flex flex-col"
+      >
+        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
+          <div className="font-semibold text-sm text-slate-900">历史搜索</div>
+          <button
+            type="button"
+            aria-label="关闭搜索"
+            onClick={onClose}
+            className="px-2 py-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="p-3 border-b border-slate-200 space-y-2 shrink-0">
+          <input
+            aria-label="搜索关键词"
+            className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5"
+            placeholder="搜索聊天内容 / 工单号 / 访客"
+            value={keyword}
+            autoFocus
+            onChange={(e) => setKeyword(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void runSearch();
+              }
+            }}
+          />
+          <div className="flex gap-2">
+            <select
+              aria-label="搜索站点"
+              value={siteId}
+              onChange={(e) => setSiteId(e.target.value)}
+              className="flex-1 text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-50"
+            >
+              <option value="">全部站点</option>
+              {sites.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="搜索状态"
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+              className="text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-50"
+            >
+              <option value="all">全部</option>
+              <option value="open">进行中</option>
+              <option value="queued">排队中</option>
+              <option value="active">接待中</option>
+              <option value="resolved">已解决</option>
+              <option value="offline">离线留言</option>
+            </select>
+          </div>
+          <div className="flex gap-2">
+            <select
+              aria-label="搜索归属"
+              value={assigned}
+              onChange={(e) => setAssigned(e.target.value)}
+              className="text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-50"
+            >
+              <option value="all">全部</option>
+              <option value="mine">我负责的</option>
+              <option value="unassigned">未分配</option>
+            </select>
+            <input
+              type="date"
+              aria-label="搜索起始日期"
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+              className="flex-1 text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-50"
+            />
+            <input
+              type="date"
+              aria-label="搜索结束日期"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+              className="flex-1 text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-50"
+            />
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <label className="flex items-center gap-1.5 text-xs text-slate-600">
+              <input
+                type="checkbox"
+                aria-label="搜索包含内部备注"
+                checked={internal}
+                onChange={(e) => setInternal(e.target.checked)}
+              />
+              包含内部备注
+            </label>
+            <button
+              type="button"
+              aria-label="开始搜索"
+              onClick={() => void runSearch()}
+              disabled={loading}
+              className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs hover:bg-blue-700 disabled:opacity-50"
+            >
+              {loading ? '搜索中…' : '搜索'}
+            </button>
+          </div>
+          <div className="text-[11px] text-slate-400">留空日期 = 默认最近 90 天</div>
+          {error && (
+            <div className="text-xs px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700">{error}</div>
+          )}
+        </div>
+
+        <div className="flex-1 overflow-y-auto">
+          {!searched && !loading && (
+            <div className="p-8 text-center text-xs text-slate-400">输入关键词后回车或点「搜索」开始查找历史会话</div>
+          )}
+          {searched && result && (
+            <>
+              <div className="px-3 py-2 text-[11px] text-slate-500 bg-slate-50 border-b border-slate-100">
+                共 {result.total} 个会话（{result.from} ~ {result.to}）
+                {result.truncated && <span className="text-amber-600 ml-1">结果较多，仅显示部分</span>}
+              </div>
+              {result.results.length === 0 && (
+                <div data-testid="search-empty" className="p-8 text-center text-xs text-slate-400">
+                  没有找到匹配的会话
+                </div>
+              )}
+              <div className="divide-y divide-slate-100">
+                {result.results.map((r) => (
+                  <button
+                    key={r.conversationId}
+                    type="button"
+                    data-testid="search-result"
+                    data-conversation-id={r.conversationId}
+                    onClick={() => {
+                      onOpenConversation(r.conversationId);
+                      onClose();
+                    }}
+                    className="w-full text-left p-3 hover:bg-slate-50 transition"
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-xs text-slate-400 shrink-0">#{r.ticketNo}</span>
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: r.siteColor || '#2563eb' }}
+                        />
+                        <span className="text-[11px] text-slate-500 truncate">{r.siteName}</span>
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded-full shrink-0 ${
+                            r.status === 'resolved' ? 'bg-slate-100 text-slate-500' : 'bg-emerald-50 text-emerald-700'
+                          }`}
+                        >
+                          {CONV_STATUS_LABEL[r.status] || r.status}
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-slate-400 shrink-0">{String(r.lastMessageAt || '').slice(5, 16)}</span>
+                    </div>
+                    <div className="text-xs text-slate-600 truncate">
+                      {r.visitorName || '匿名访客'}
+                      {r.visitorEmail ? ` · ${r.visitorEmail}` : ''} · {r.assignedAgentName || '未认领'}
+                    </div>
+                    <div className="mt-1 flex items-center gap-1.5 text-[11px]">
+                      {r.matchCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700">命中 {r.matchCount} 条</span>
+                      )}
+                      {r.matchType === 'conversation' && (
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">匹配工单号/访客</span>
+                      )}
+                    </div>
+                    {r.matches.slice(0, 3).map((m) => (
+                      <div
+                        key={m.messageId}
+                        data-testid="search-snippet"
+                        className={`mt-1.5 px-2 py-1.5 rounded-lg border text-xs ${
+                          m.isInternalNote
+                            ? 'bg-amber-50 border-amber-200 text-amber-950'
+                            : 'bg-slate-50 border-slate-100 text-slate-700'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 text-[11px] text-slate-400 mb-0.5">
+                          <span>
+                            {senderRoleLabel(m.senderType)}
+                            {m.senderName ? ` · ${m.senderName}` : ''}
+                          </span>
+                          <span>{String(m.createdAt || '').slice(5, 16)}</span>
+                          {m.isInternalNote && (
+                            <span
+                              data-testid="search-internal-badge"
+                              className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[10px]"
+                            >
+                              内部
+                            </span>
+                          )}
+                        </div>
+                        <div className="break-words whitespace-pre-wrap">{highlightText(m.snippet || '', result.query)}</div>
+                      </div>
+                    ))}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface VisitorProfileDrawerProps {
+  visitorId: number;
+  onClose: () => void;
+  onOpenConversation: (conversationId: number) => void;
+}
+
+function VisitorProfileDrawer({ visitorId, onClose, onOpenConversation }: VisitorProfileDrawerProps) {
+  const [profile, setProfile] = useState<VisitorProfileData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [form, setForm] = useState({ name: '', email: '', phone: '', note: '' });
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [saveNotice, setSaveNotice] = useState('');
+
+  useDialogBehavior(true, onClose);
+
+  const applyProfile = useCallback((data: VisitorProfileData) => {
+    setProfile(data);
+    setForm({
+      name: data.visitor.name || '',
+      email: data.visitor.email || '',
+      phone: data.visitor.phone || '',
+      note: data.visitor.note || '',
+    });
+  }, []);
+
+  // 会话切换（visitorId 变化）时重新拉取
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError('');
+    setSaveError('');
+    setSaveNotice('');
+    void (async () => {
+      try {
+        const res = await fetch(withBase(`/api/desk/visitors/${visitorId}`));
+        const json = (await res.json()) as { ok: boolean; data?: VisitorProfileData; error?: string };
+        if (cancelled) return;
+        if (!res.ok || !json.ok || !json.data) {
+          setError(json.error || '加载访客档案失败');
+          setProfile(null);
+          return;
+        }
+        applyProfile(json.data);
+      } catch {
+        if (!cancelled) setError('加载访客档案失败');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [visitorId, applyProfile]);
+
+  const save = useCallback(async () => {
+    if (!profile || saving) return;
+    const v = profile.visitor;
+    const patch: { name?: string; email?: string; phone?: string; note?: string } = {};
+    if (form.name !== v.name) patch.name = form.name;
+    if (form.email !== v.email) patch.email = form.email;
+    if (form.phone !== v.phone) patch.phone = form.phone;
+    if (form.note !== v.note) patch.note = form.note;
+    if (Object.keys(patch).length === 0) {
+      setSaveError('没有需要更新的字段');
+      setSaveNotice('');
+      return;
+    }
+    setSaving(true);
+    setSaveError('');
+    setSaveNotice('');
+    try {
+      const res = await fetch(withBase(`/api/desk/visitors/${visitorId}`), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      const json = (await res.json()) as { ok: boolean; data?: VisitorProfileData; error?: string };
+      if (!res.ok || !json.ok || !json.data) {
+        setSaveError(json.error || '保存失败');
+        return;
+      }
+      applyProfile(json.data);
+      setSaveNotice('已保存');
+    } catch {
+      setSaveError('保存失败，请稍后重试');
+    } finally {
+      setSaving(false);
+    }
+  }, [profile, saving, form, visitorId, applyProfile]);
+
+  const stats = profile?.stats;
+  const statCards: Array<{ key: string; label: string; value: string }> = stats
+    ? [
+        { key: 'conversationCount', label: '会话数', value: String(stats.conversationCount) },
+        { key: 'openCount', label: '未结束', value: String(stats.openCount) },
+        { key: 'resolvedCount', label: '已解决', value: String(stats.resolvedCount) },
+        { key: 'visitorMessages', label: '访客消息数', value: String(stats.visitorMessages) },
+        { key: 'agentMessages', label: '客服消息数', value: String(stats.agentMessages) },
+        {
+          key: 'csatAvg',
+          label: '满意度',
+          value: stats.csatAvg === null || stats.csatAvg === undefined ? '—' : Number(stats.csatAvg).toFixed(1),
+        },
+        { key: 'sessionCount', label: '访问次数', value: String(stats.sessionCount) },
+        { key: 'pageviewCount', label: '浏览页数', value: String(stats.pageviewCount) },
+      ]
+    : [];
+
+  const pageviews = profile ? [...profile.pageviews].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)) : [];
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end">
+      <div className="fixed inset-0 bg-slate-900/40" onClick={onClose} />
+      <div
+        role="dialog"
+        aria-label="访客档案"
+        className="relative z-10 h-full w-[440px] max-w-full bg-white shadow-xl flex flex-col"
+      >
+        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
+          <div className="font-semibold text-sm text-slate-900">访客档案</div>
+          <button
+            type="button"
+            aria-label="关闭访客档案"
+            onClick={onClose}
+            className="px-2 py-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-4 space-y-5">
+          {loading && <div className="text-xs text-slate-400">加载中…</div>}
+          {error && (
+            <div className="text-xs px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700">{error}</div>
+          )}
+
+          {profile && (
+            <>
+              {/* 头部 */}
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-full bg-blue-600 text-white flex items-center justify-center font-semibold text-base shrink-0">
+                  {(profile.visitor.name || '访').slice(0, 1).toUpperCase()}
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-sm text-slate-900 truncate">
+                      {profile.visitor.name || '匿名访客'}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 shrink-0">
+                      <span
+                        className={`w-2 h-2 rounded-full ${
+                          profile.visitor.isOnline ? 'bg-emerald-500' : 'bg-slate-300'
+                        }`}
+                      />
+                      {profile.visitor.isOnline ? '在线' : '离线'}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-400 truncate">
+                    <span
+                      className="font-semibold text-white px-1.5 py-0.5 rounded mr-1.5"
+                      style={{ backgroundColor: profile.visitor.siteColor || '#2563eb' }}
+                    >
+                      {profile.visitor.siteName}
+                    </span>
+                    访客 ID {profile.visitor.id}
+                    {profile.visitor.externalUserId ? ` · UID ${profile.visitor.externalUserId}` : ''}
+                  </div>
+                </div>
+              </div>
+
+              {/* 可编辑资料 */}
+              <div>
+                <h3 className="text-xs font-semibold text-slate-400 uppercase mb-2">资料</h3>
+                <div className="space-y-2 bg-slate-50 rounded-xl p-3 border border-slate-100">
+                  <input
+                    aria-label="访客姓名"
+                    value={form.name}
+                    onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+                    placeholder="访客姓名"
+                    className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white"
+                  />
+                  <input
+                    aria-label="访客邮箱"
+                    value={form.email}
+                    onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
+                    placeholder="邮箱"
+                    className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white"
+                  />
+                  <input
+                    aria-label="访客手机"
+                    value={form.phone}
+                    onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
+                    placeholder="手机"
+                    className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white"
+                  />
+                  <textarea
+                    aria-label="访客备注"
+                    rows={3}
+                    value={form.note}
+                    onChange={(e) => setForm((p) => ({ ...p, note: e.target.value }))}
+                    placeholder="备注（仅客服可见）"
+                    className="w-full resize-none text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white"
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11px]">
+                      {saveError && <span className="text-rose-600">{saveError}</span>}
+                      {!saveError && saveNotice && <span className="text-emerald-600">{saveNotice}</span>}
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="保存访客资料"
+                      onClick={() => void save()}
+                      disabled={saving}
+                      className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs hover:bg-blue-700 disabled:opacity-50"
+                    >
+                      {saving ? '保存中…' : '保存'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* 统计卡片 */}
+              <div>
+                <h3 className="text-xs font-semibold text-slate-400 uppercase mb-2">统计</h3>
+                <div className="grid grid-cols-2 gap-2">
+                  {statCards.map((s) => (
+                    <div
+                      key={s.key}
+                      data-testid={`profile-stat-${s.key}`}
+                      className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2"
+                    >
+                      <div className="text-[11px] text-slate-400">{s.label}</div>
+                      <div className="text-sm font-semibold text-slate-800">{s.value}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* 历史会话 */}
+              <div>
+                <h3 className="text-xs font-semibold text-slate-400 uppercase mb-2">历史会话</h3>
+                {profile.conversations.length === 0 && (
+                  <div className="text-xs text-slate-400">暂无历史会话</div>
+                )}
+                <div className="divide-y divide-slate-100 rounded-xl border border-slate-100">
+                  {profile.conversations.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      data-testid="profile-conversation"
+                      data-conversation-id={c.id}
+                      onClick={() => onOpenConversation(c.id)}
+                      className="w-full text-left px-3 py-2 hover:bg-slate-50 transition"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-xs text-slate-400">#{c.ticketNo}</span>
+                          <span
+                            className={`text-[10px] px-1.5 py-0.5 rounded-full shrink-0 ${
+                              c.status === 'resolved' ? 'bg-slate-100 text-slate-500' : 'bg-emerald-50 text-emerald-700'
+                            }`}
+                          >
+                            {CONV_STATUS_LABEL[c.status] || c.status}
+                          </span>
+                        </div>
+                        <span className="text-[11px] text-slate-400 shrink-0">{String(c.lastMessageAt || '').slice(5, 16)}</span>
+                      </div>
+                      <div className="text-xs text-slate-500 truncate mt-0.5">{c.lastMessagePreview || '(尚无消息)'}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 最近访问 */}
+              <div>
+                <h3 className="text-xs font-semibold text-slate-400 uppercase mb-2">最近访问</h3>
+                {profile.sessions.length === 0 && <div className="text-xs text-slate-400">暂无访问记录</div>}
+                <div className="space-y-1.5">
+                  {profile.sessions.map((s) => (
+                    <div key={s.sessionKey} className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-700 truncate">
+                          {s.device === 'mobile' ? '📱' : s.device === 'tablet' ? '📲' : '💻'} {s.browser || '未知浏览器'} ·{' '}
+                          {s.os || '未知系统'}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 shrink-0">
+                          <span className={`w-2 h-2 rounded-full ${s.isOnline ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+                          {s.isOnline ? '在线' : '离线'}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 truncate mt-0.5" title={s.referrer}>
+                        来源页：{s.referrer || '—'}
+                      </div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">
+                        IP {s.ip || '—'} · 开始 {String(s.startedAt || '').slice(5, 16)} · 停留 {formatDuration(s.onlineSeconds)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* 浏览轨迹（最新在上） */}
+              <div>
+                <h3 className="text-xs font-semibold text-slate-400 uppercase mb-2">浏览轨迹</h3>
+                {pageviews.length === 0 && <div className="text-xs text-slate-400">暂无浏览轨迹</div>}
+                <ol className="space-y-1 border-l-2 border-slate-200 pl-2">
+                  {pageviews.map((p, i) => (
+                    <li key={`${p.at}-${i}`} className="text-[11px] text-slate-500" title={p.url}>
+                      <span className="text-slate-400">{String(p.at || '').slice(5, 16)}</span>{' '}
+                      <span className="text-slate-700">{p.title || p.url}</span>
+                      <div className="text-slate-400 truncate">{p.url}</div>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface ExportDialogProps {
+  conversationId: number;
+  ticketNo: string;
+  onClose: () => void;
+}
+
+function ExportDialog({ conversationId, ticketNo, onClose }: ExportDialogProps) {
+  const [mail, setMail] = useState<MailStatus | null>(null);
+  const [format, setFormat] = useState<'txt' | 'csv' | 'html'>('txt');
+  const [internal, setInternal] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
+  const [to, setTo] = useState('');
+  const [note, setNote] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState('');
+  const [sendNotice, setSendNotice] = useState('');
+
+  useDialogBehavior(true, onClose);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(withBase('/api/desk/mail'));
+        const json = (await res.json()) as { ok: boolean; data?: MailStatus };
+        if (!cancelled && json.ok && json.data) setMail(json.data);
+      } catch {
+        // ignore：保持未配置状态
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [conversationId]);
+
+  const download = useCallback(async () => {
+    if (downloading) return;
+    setDownloading(true);
+    setDownloadError('');
+    try {
+      const res = await fetch(
+        withBase(`/api/desk/conversations/${conversationId}/export?format=${format}&internal=${internal ? '1' : '0'}`),
+      );
+      if (!res.ok) {
+        const json = (await res.json().catch(() => ({}))) as { error?: string };
+        setDownloadError(json.error || '导出失败');
+        return;
+      }
+      const blob = await res.blob();
+      const filename =
+        parseContentDispositionFilename(res.headers.get('Content-Disposition')) || `${ticketNo}.${format}`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setDownloadError('导出失败，请稍后重试');
+    } finally {
+      setDownloading(false);
+    }
+  }, [conversationId, format, internal, ticketNo, downloading]);
+
+  const sendEmail = useCallback(async () => {
+    if (sending) return;
+    setSending(true);
+    setSendError('');
+    setSendNotice('');
+    try {
+      const res = await fetch(withBase(`/api/desk/conversations/${conversationId}/export/email`), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to,
+          format: format === 'csv' ? 'csv' : 'txt',
+          internal,
+          note,
+        }),
+      });
+      const json = (await res.json()) as {
+        ok: boolean;
+        data?: { sent?: boolean; to?: string[] };
+        error?: string;
+      };
+      if (!res.ok || !json.ok) {
+        setSendError(json.error || '邮件发送失败');
+        return;
+      }
+      setSendNotice(`已发送至 ${(json.data?.to ?? [to]).join('、')}`);
+    } catch {
+      setSendError('邮件发送失败，请稍后重试');
+    } finally {
+      setSending(false);
+    }
+  }, [conversationId, format, internal, note, sending, to]);
+
+  const mailConfigured = mail?.configured === true;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="fixed inset-0 bg-slate-900/40" onClick={onClose} />
+      <div
+        role="dialog"
+        aria-label="导出聊天记录"
+        className="relative z-10 w-[460px] max-w-full rounded-2xl bg-white shadow-xl border border-slate-200 overflow-hidden"
+      >
+        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+          <div className="font-semibold text-sm text-slate-900">导出聊天记录</div>
+          <button
+            type="button"
+            aria-label="关闭导出"
+            onClick={onClose}
+            className="px-2 py-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="p-4 space-y-4">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <select
+                aria-label="导出格式"
+                value={format}
+                onChange={(e) => setFormat(e.target.value as 'txt' | 'csv' | 'html')}
+                className="text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-50"
+              >
+                <option value="txt">文本（txt）</option>
+                <option value="csv">表格（csv）</option>
+                <option value="html">网页（html）</option>
+              </select>
+              <button
+                type="button"
+                aria-label="下载聊天记录"
+                onClick={() => void download()}
+                disabled={downloading}
+                className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs hover:bg-blue-700 disabled:opacity-50"
+              >
+                {downloading ? '下载中…' : '下载'}
+              </button>
+            </div>
+            <label className="flex items-center gap-1.5 text-xs text-slate-600">
+              <input
+                type="checkbox"
+                aria-label="包含内部备注"
+                checked={internal}
+                onChange={(e) => setInternal(e.target.checked)}
+              />
+              包含内部备注
+              <span className="text-[11px] text-slate-400">默认不含内部备注，可放心发给客户</span>
+            </label>
+            {downloadError && (
+              <div className="text-xs px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700">
+                {downloadError}
+              </div>
+            )}
+          </div>
+
+          <div className="border-t border-slate-200 pt-3 space-y-2">
+            <div className="text-xs font-semibold text-slate-500">邮件发送</div>
+            <input
+              aria-label="收件邮箱"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+              placeholder="收件邮箱，多个用逗号分隔"
+              className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5"
+            />
+            <textarea
+              aria-label="邮件附言"
+              rows={2}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="附言（可选）"
+              className="w-full resize-none text-xs border border-slate-200 rounded-lg px-2.5 py-1.5"
+            />
+            {mail && !mail.configured && (
+              <div
+                data-testid="mail-unconfigured"
+                className="text-xs px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800"
+              >
+                邮件服务未配置
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[11px]">
+                {sendError && <span className="text-rose-600">{sendError}</span>}
+                {!sendError && sendNotice && <span className="text-emerald-600">{sendNotice}</span>}
+              </div>
+              <button
+                type="button"
+                aria-label="发送邮件"
+                onClick={() => void sendEmail()}
+                disabled={sending || !mailConfigured}
+                className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs hover:bg-blue-700 disabled:opacity-50"
+              >
+                {sending ? '发送中…' : '发送邮件'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function DeskInner() {
   const router = useRouter();
   const sp = useSearchParams();
@@ -202,6 +1184,23 @@ function DeskInner() {
   /** conversationId -> 访客正在输入的内容（8 秒内有效） */
   const [typingByConv, setTypingByConv] = useState<Record<number, { text: string; at: number }>>({});
   const [nowTs, setNowTs] = useState(() => Date.now());
+
+  // ---- V1.5 · 批次 6：历史搜索 / 访客档案 / 导出与邮件发送 ----
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const closeSearch = useCallback(() => setSearchOpen(false), []);
+  const closeProfile = useCallback(() => setProfileOpen(false), []);
+  const closeExport = useCallback(() => setExportOpen(false), []);
+  /** 打开某个会话（复用 `?c=<会话id>` 机制） */
+  const openConversation = useCallback(
+    (conversationId: number) => {
+      setSelectedId(conversationId);
+      setLeftTab('chats');
+      router.push(`/desk?c=${conversationId}`);
+    },
+    [router],
+  );
 
   const msgEndRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -1024,6 +2023,18 @@ function DeskInner() {
 
           {leftTab === 'chats' && (
             <>
+          {/* V1.5 · 批次 6：历史搜索入口 */}
+          <div className="px-3 pt-3 shrink-0">
+            <button
+              type="button"
+              aria-label="历史搜索"
+              onClick={() => setSearchOpen(true)}
+              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-700 hover:bg-slate-100 flex items-center justify-center gap-1.5"
+            >
+              <span aria-hidden="true">🔍</span>
+              历史搜索
+            </button>
+          </div>
           <div className="p-3 border-b border-slate-200 space-y-2">
             <div className="flex gap-2">
               <select
@@ -1334,6 +2345,23 @@ function DeskInner() {
                     })}
                 </div>
                 <div className="flex items-center gap-2 text-xs shrink-0">
+                  {/* V1.5 · 批次 6：访客档案 / 导出聊天记录 */}
+                  <button
+                    type="button"
+                    aria-label="访客档案"
+                    onClick={() => setProfileOpen(true)}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700"
+                  >
+                    访客档案
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="导出聊天记录"
+                    onClick={() => setExportOpen(true)}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700"
+                  >
+                    导出聊天记录
+                  </button>
                   {/* V1.5 · 批次 5：邀请同事（输入框里敲 @ 也会弹出同一个面板） */}
                   <div className="relative">
                     <button
@@ -1806,6 +2834,21 @@ function DeskInner() {
           </aside>
         )}
       </div>
+
+      {/* V1.5 · 批次 6：历史搜索面板 / 访客档案抽屉 / 导出与邮件弹窗 */}
+      {searchOpen && (
+        <HistorySearchPanel sites={sites} onClose={closeSearch} onOpenConversation={openConversation} />
+      )}
+      {profileOpen && activeConv && (
+        <VisitorProfileDrawer
+          visitorId={activeConv.visitorId}
+          onClose={closeProfile}
+          onOpenConversation={openConversation}
+        />
+      )}
+      {exportOpen && activeConv && (
+        <ExportDialog conversationId={activeConv.id} ticketNo={activeConv.ticketNo} onClose={closeExport} />
+      )}
     </div>
   );
 }

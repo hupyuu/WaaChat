@@ -81,6 +81,30 @@ bash scripts/deploy.sh
 - ⚠️ nginx 的 `location` 级 `add_header` 会**丢弃** server 级继承的所有 `add_header`，
   需要的头要在 location 里重写一遍。
 
+## 历史搜索 / 访客档案 / 聊天记录导出（V1.5 批次 6）
+
+工作台（`/desk`）提供：
+
+| 功能 | 接口 | 说明 |
+|---|---|---|
+| 历史搜索 | `GET /api/desk/search?q=&siteId=&status=&assigned=&from=&to=&internal=&limit=` | 全文检索聊天内容（默认最近 90 天，最长 366 天）；撤回的消息不参与检索；内部备注默认参与（`internal=0` 可排除），界面上有「内部」角标 |
+| 访客档案 | `GET / PATCH /api/desk/visitors/:id` | 资料（姓名 / 邮箱 / 手机 / 备注，可编辑）+ 统计 + 历史会话 + 最近访问与浏览轨迹 |
+| 聊天记录导出 | `GET /api/desk/conversations/:id/export?format=txt\|csv\|html&internal=0\|1` | `internal` 默认 **0**（给访客看的版本，不含内部备注）；撤回的消息显示「消息已撤回」 |
+| 邮件发送 | `POST /api/desk/conversations/:id/export/email` | 正文 = HTML 聊天记录，附件 = TXT / CSV；默认不含内部备注；发送成功后自动写一条**内部备注**留痕 |
+| 邮件状态 | `GET /api/desk/mail` | `{ configured, host, port, secure, from, auth }`，未配置时前端会禁用「发送邮件」 |
+
+发信走 SMTP，配置下列环境变量后重启容器即可（未配置 `SMTP_HOST` 时接口返回 400「邮件服务未配置」）：
+
+```env
+SMTP_HOST=smtp.example.com
+SMTP_PORT=465            # 465 = 隐式 TLS（需 SMTP_SECURE=true）；587 = STARTTLS
+SMTP_SECURE=true
+SMTP_USER=notice@example.com
+SMTP_PASS=***
+SMTP_FROM="WaaChat <notice@example.com>"
+SMTP_TLS_REJECT_UNAUTHORIZED=true   # 内网自签 relay 可设 false
+```
+
 ## 钉钉通知怎么送达客服
 
 WaaChat 的钉钉通道用 **Stream 长连接**接收消息（客服在钉钉里 `@机器人 #单号 回复内容` 即可写回工作台），

@@ -283,6 +283,8 @@ export async function queryConversations(opts: {
   conversationId?: number;
   ticketNo?: string;
   siteId?: number;
+  /** V1.5 · 批次 6：访客档案用——只看这个访客的全部会话 */
+  visitorId?: number;
   status?: 'all' | 'open' | 'queued' | 'active' | 'resolved' | 'offline';
   assignedMode?: 'all' | 'mine' | 'unassigned';
   agentId?: number;
@@ -303,6 +305,10 @@ export async function queryConversations(opts: {
   if (opts.siteId) {
     where.push('c.site_id = ?');
     params.push(opts.siteId);
+  }
+  if (opts.visitorId) {
+    where.push('c.visitor_id = ?');
+    params.push(opts.visitorId);
   }
   if (opts.status && opts.status !== 'all') {
     if (opts.status === 'open') {
