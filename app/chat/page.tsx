@@ -66,6 +66,28 @@ function ChatInner() {
 
   const listRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /** Sneak peek：把「正在输入的内容」实时推给客服工作台 */
+  const reportTyping = useCallback(
+    (value: string) => {
+      if (!session) return;
+      const convId = session.conversation.id;
+      const vt = session.visitor.visitorToken;
+      if (typingTimer.current) clearTimeout(typingTimer.current);
+      typingTimer.current = setTimeout(
+        () => {
+          void fetch('/api/chat/typing', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Visitor-Token': vt },
+            body: JSON.stringify({ conversationId: convId, visitorToken: vt, text: value.slice(0, 500) }),
+          }).catch(() => {});
+        },
+        value ? 700 : 0,
+      );
+    },
+    [session?.conversation.id, session?.visitor.visitorToken],
+  );
 
   const scrollToBottom = useCallback(() => {
     requestAnimationFrame(() => {
@@ -186,6 +208,7 @@ function ChatInner() {
         scrollToBottom();
       }
       setText('');
+      reportTyping('');
     } catch (e) {
       setError(e instanceof Error ? e.message : '发送失败');
     } finally {
@@ -374,7 +397,10 @@ function ChatInner() {
             className="flex-1 resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             placeholder="输入消息，Enter 发送（支持粘贴截图）…"
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value);
+              reportTyping(e.target.value);
+            }}
             onPaste={(e) => {
               const item = Array.from(e.clipboardData.items).find((i) => i.type.startsWith('image/'));
               const f = item?.getAsFile();

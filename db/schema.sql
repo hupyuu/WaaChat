@@ -164,3 +164,38 @@ CREATE TABLE IF NOT EXISTS lc_canned_responses (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   KEY idx_canned_site (site_id, sort_order)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lc_visitor_sessions (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  site_id BIGINT UNSIGNED NOT NULL,
+  visitor_id BIGINT UNSIGNED NOT NULL,
+  session_key VARCHAR(64) NOT NULL,
+  page_url VARCHAR(512) NOT NULL DEFAULT '',
+  page_title VARCHAR(200) NOT NULL DEFAULT '',
+  referrer VARCHAR(512) NOT NULL DEFAULT '',
+  device VARCHAR(24) NOT NULL DEFAULT '',
+  browser VARCHAR(48) NOT NULL DEFAULT '',
+  os VARCHAR(48) NOT NULL DEFAULT '',
+  ip VARCHAR(64) NOT NULL DEFAULT '',
+  typing_text VARCHAR(500) NOT NULL DEFAULT '',
+  typing_at DATETIME NULL,
+  started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_seen_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_site_session (site_id, session_key),
+  KEY idx_vs_site_seen (site_id, last_seen_at),
+  KEY idx_vs_visitor (visitor_id),
+  CONSTRAINT fk_vs_site FOREIGN KEY (site_id) REFERENCES lc_sites(id) ON DELETE CASCADE,
+  CONSTRAINT fk_vs_visitor FOREIGN KEY (visitor_id) REFERENCES lc_visitors(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lc_visitor_pageviews (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  site_id BIGINT UNSIGNED NOT NULL,
+  visitor_id BIGINT UNSIGNED NOT NULL,
+  session_key VARCHAR(64) NOT NULL DEFAULT '',
+  page_url VARCHAR(512) NOT NULL,
+  page_title VARCHAR(200) NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_pv_visitor (visitor_id, id),
+  KEY idx_pv_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

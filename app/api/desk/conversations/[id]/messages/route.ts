@@ -1,6 +1,6 @@
 import { requireAgent } from '@/lib/auth';
 import { fail, handleApiError, ok, parseIntId } from '@/lib/http';
-import { publishChatEvent, publishDeskEvent } from '@/lib/realtime';
+import { publishChatEvent, publishDeskEvent, publishVisitorEvent } from '@/lib/realtime';
 import {
   addMessage,
   claimConversation,
@@ -42,6 +42,13 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
 
     if (!isInternalNote) {
       await publishChatEvent(id, { type: 'message.created', payload: { message } });
+      // 访客侧通道：让**折叠状态**下的 widget.js 也能弹出未读角标 / 邀请气泡
+      await publishVisitorEvent(conv.visitorId, {
+        type: 'message.created',
+        conversationId: id,
+        siteId: conv.siteId,
+        payload: { message, ticketNo: conv.ticketNo },
+      });
     }
     await publishDeskEvent({
       type: 'message.created',

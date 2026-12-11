@@ -7,15 +7,24 @@ export interface RealtimeEvent {
     | 'conversation.updated'
     | 'message.created'
     | 'channel.status'
-    | 'typing';
+    | 'typing'
+    // V1.5 · 访客实时追踪 / 主动邀请
+    | 'visitor.presence'
+    | 'visitor.pageview'
+    | 'visitor.typing'
+    | 'visitor.left'
+    | 'invite'
+    | 'agent.typing';
   conversationId?: number;
   siteId?: number;
+  visitorId?: number;
   payload?: Record<string, unknown>;
   ts: number;
 }
 
 const DESK_CHANNEL = `${REDIS_PREFIX}rt:desk`;
 const chatChannel = (convId: number) => `${REDIS_PREFIX}rt:chat:${convId}`;
+const visitorChannel = (visitorId: number) => `${REDIS_PREFIX}rt:visitor:${visitorId}`;
 
 const globalForRt = globalThis as unknown as {
   __waachatBus?: EventEmitter;
@@ -25,7 +34,7 @@ const globalForRt = globalThis as unknown as {
 function getBus(): EventEmitter {
   if (!globalForRt.__waachatBus) {
     const bus = new EventEmitter();
-    bus.setMaxListeners(500);
+    bus.setMaxListeners(5000);
     globalForRt.__waachatBus = bus;
   }
   if (!globalForRt.__waachatSubStarted) {
@@ -76,6 +85,27 @@ export function subscribeDeskEvents(listener: (ev: RealtimeEvent) => void): () =
 export function subscribeChatEvents(convId: number, listener: (ev: RealtimeEvent) => void): () => void {
   const bus = getBus();
   const ch = chatChannel(convId);
+  bus.on(ch, listener);
+  return () => bus.off(ch, listener);
+}
+
+/** 访客维度的事件（客服主动邀请等），供 /api/stream/visitor 使用 */
+export async function publishVisitorEvent(
+  visitorId: number,
+  ev: Omit<RealtimeEvent, 'ts'>,
+): Promise<void> {
+  const full: RealtimeEvent = { ...ev, visitorId, ts: Date.now() };
+  const ch = visitorChannel(visitorId);
+  try {
+    await getRedis().publish(ch, JSON.stringify(full));
+  } catch {
+    getBus().emit(ch, full);
+  }
+}
+
+export function subscribeVisitorEvents(visitorId: number, listener: (ev: RealtimeEvent) => void): () => void {
+  const bus = getBus();
+  const ch = visitorChannel(visitorId);
   bus.on(ch, listener);
   return () => bus.off(ch, listener);
 }

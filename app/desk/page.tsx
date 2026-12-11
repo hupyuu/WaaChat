@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { withBase } from '@/lib/base-path';
+import type { OnlineVisitor } from '@/lib/repos/presence';
 
 interface Tag {
   id: number;
@@ -89,6 +90,15 @@ const SOURCE_LABEL: Record<string, string> = {
   slack: 'Slack',
 };
 
+function formatDuration(sec: number): string {
+  if (!sec || sec < 0) return '刚刚';
+  if (sec < 60) return `${sec} 秒`;
+  const m = Math.floor(sec / 60);
+  if (m < 60) return `${m} 分钟`;
+  const h = Math.floor(m / 60);
+  return `${h} 小时 ${m % 60} 分`;
+}
+
 function DeskInner() {
   const router = useRouter();
   const sp = useSearchParams();
@@ -124,6 +134,17 @@ function DeskInner() {
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [sseConnected, setSseConnected] = useState(false);
+
+  // ---- 实时访客追踪 / Sneak peek ----
+  const [leftTab, setLeftTab] = useState<'chats' | 'visitors'>('chats');
+  const [visitors, setVisitors] = useState<OnlineVisitor[]>([]);
+  const [inviteFor, setInviteFor] = useState<number | null>(null);
+  const [inviteText, setInviteText] = useState('');
+  const [inviting, setInviting] = useState(false);
+  const [expandedVisitor, setExpandedVisitor] = useState<number | null>(null);
+  /** conversationId -> 访客正在输入的内容（8 秒内有效） */
+  const [typingByConv, setTypingByConv] = useState<Record<number, { text: string; at: number }>>({});
+  const [nowTs, setNowTs] = useState(() => Date.now());
 
   const msgEndRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -202,6 +223,47 @@ function DeskInner() {
     }
   }, []);
 
+  const loadVisitors = useCallback(async () => {
+    const qs = siteFilter ? `?siteId=${siteFilter}` : '';
+    try {
+      const res = await fetch(`/api/desk/visitors${qs}`);
+      if (res.status === 401) return;
+      const json = (await res.json()) as { ok: boolean; data?: { visitors: OnlineVisitor[] } };
+      if (json.ok && json.data) setVisitors(json.data.visitors);
+    } catch {
+      // ignore
+    }
+  }, [siteFilter]);
+
+  /** 客服主动向在线访客发起会话 */
+  const inviteVisitor = async (visitorId: number) => {
+    const message = inviteText.trim();
+    if (!message || inviting) return;
+    setInviting(true);
+    try {
+      const res = await fetch(`/api/desk/visitors/${visitorId}/invite`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message }),
+      });
+      const json = (await res.json()) as {
+        ok: boolean;
+        data?: { conversationId: number; ticketNo: string };
+        error?: string;
+      };
+      if (json.ok && json.data) {
+        setInviteFor(null);
+        setInviteText('');
+        setSelectedId(json.data.conversationId);
+        setLeftTab('chats');
+        void loadList();
+        void loadVisitors();
+      }
+    } finally {
+      setInviting(false);
+    }
+  };
+
   useEffect(() => {
     void loadMe();
   }, [loadMe]);
@@ -213,6 +275,21 @@ function DeskInner() {
   useEffect(() => {
     if (selectedId) void loadDetail(selectedId);
   }, [selectedId, loadDetail]);
+
+  // 在线访客：切到「访客」页签时加载 + 15s 轮询兜底（SSE 事件会即时刷新）
+  useEffect(() => {
+    if (leftTab !== 'visitors') return;
+    void loadVisitors();
+    const timer = setInterval(() => void loadVisitors(), 15000);
+    return () => clearInterval(timer);
+  }, [leftTab, loadVisitors]);
+
+  // Sneak peek 过期判定用的时钟（只在有正在输入的内容时才走）
+  useEffect(() => {
+    if (Object.keys(typingByConv).length === 0) return;
+    const timer = setInterval(() => setNowTs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [typingByConv]);
 
   // Global Desk SSE
   useEffect(() => {
@@ -247,8 +324,31 @@ function DeskInner() {
     es.addEventListener('conversation.created', onEvent);
     es.addEventListener('conversation.updated', onEvent);
     es.addEventListener('message.created', onEvent);
+
+    // 访客实时追踪 / Sneak peek
+    const onVisitorEvent = (ev: Event) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data) as {
+          conversationId?: number;
+          payload?: { text?: string };
+        };
+        if (parsed.conversationId) {
+          const text = (parsed.payload?.text ?? '').slice(0, 500);
+          setTypingByConv((prev) => ({ ...prev, [parsed.conversationId!]: { text, at: Date.now() } }));
+          setNowTs(Date.now());
+        }
+      } catch {
+        // ignore
+      }
+      void loadVisitors();
+    };
+    es.addEventListener('visitor.presence', onVisitorEvent);
+    es.addEventListener('visitor.pageview', onVisitorEvent);
+    es.addEventListener('visitor.typing', onVisitorEvent);
+    es.addEventListener('visitor.left', onVisitorEvent);
+
     return () => es.close();
-  }, [selectedId, loadList, loadDetail]);
+  }, [selectedId, loadList, loadDetail, loadVisitors]);
 
   const sendMessage = async (content: string, attachments: Attachment[] = []) => {
     if (!selectedId || sending) return;
@@ -338,6 +438,10 @@ function DeskInner() {
         )
       : [];
 
+  // Sneak peek：当前会话里访客正在输入的内容（8 秒内有效）
+  const activeTyping = selectedId ? typingByConv[selectedId] : undefined;
+  const peekText = activeTyping && nowTs - activeTyping.at < 8000 ? activeTyping.text : '';
+
   return (
     <div className="h-screen flex flex-col bg-slate-100 overflow-hidden">
       {/* Top Bar */}
@@ -392,6 +496,31 @@ function DeskInner() {
       <div className="flex-1 flex min-h-0">
         {/* Left: Conversation List */}
         <aside className="w-80 bg-white border-r border-slate-200 flex flex-col shrink-0">
+          <div className="flex border-b border-slate-200 text-xs shrink-0">
+            <button
+              onClick={() => setLeftTab('chats')}
+              className={`flex-1 py-2.5 font-medium border-b-2 transition ${
+                leftTab === 'chats'
+                  ? 'border-blue-600 text-blue-600 bg-blue-50/40'
+                  : 'border-transparent text-slate-500 hover:text-slate-700'
+              }`}
+            >
+              会话 ({conversations.length})
+            </button>
+            <button
+              onClick={() => setLeftTab('visitors')}
+              className={`flex-1 py-2.5 font-medium border-b-2 transition ${
+                leftTab === 'visitors'
+                  ? 'border-blue-600 text-blue-600 bg-blue-50/40'
+                  : 'border-transparent text-slate-500 hover:text-slate-700'
+              }`}
+            >
+              在线访客 ({visitors.length})
+            </button>
+          </div>
+
+          {leftTab === 'chats' && (
+            <>
           <div className="p-3 border-b border-slate-200 space-y-2">
             <div className="flex gap-2">
               <select
@@ -486,6 +615,149 @@ function DeskInner() {
               );
             })}
           </div>
+            </>
+          )}
+
+          {leftTab === 'visitors' && (
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+              {visitors.length === 0 && (
+                <div className="p-8 text-center text-xs text-slate-400">
+                  当前没有在线访客
+                  <div className="mt-1 text-[11px]">访客打开网站后约 20 秒内会出现在这里</div>
+                </div>
+              )}
+              {visitors.map((v) => {
+                const live = v.openConversationId ? typingByConv[v.openConversationId] : undefined;
+                const peek =
+                  live && nowTs - live.at < 8000 && live.text ? live.text : v.typingText;
+                const expanded = expandedVisitor === v.visitorId;
+                return (
+                  <div key={v.visitorId} className="p-3 hover:bg-slate-50 transition">
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                        <span className="text-[10px] font-semibold text-white px-1.5 py-0.5 rounded shrink-0 bg-slate-600">
+                          {v.siteName}
+                        </span>
+                        <span className="font-medium text-sm text-slate-900 truncate">
+                          {v.name || '匿名访客'}
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-slate-400 shrink-0">{formatDuration(v.onlineSeconds)}</span>
+                    </div>
+
+                    <div className="text-xs text-slate-500 truncate">
+                      {v.device === 'mobile' ? '📱' : v.device === 'tablet' ? '📲' : '💻'}{' '}
+                      {v.browser || '未知浏览器'} · {v.os || '未知系统'}
+                      {v.tabs > 1 ? ` · ${v.tabs} 个标签页` : ''}
+                      {v.externalUserId ? ` · UID ${v.externalUserId}` : ''}
+                    </div>
+
+                    {v.pageUrl && (
+                      <div className="text-xs text-slate-600 truncate mt-0.5" title={v.pageUrl}>
+                        正在看：
+                        <a href={v.pageUrl} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">
+                          {v.pageTitle || v.pageUrl}
+                        </a>
+                      </div>
+                    )}
+                    {v.referrer && (
+                      <div className="text-[11px] text-slate-400 truncate" title={v.referrer}>
+                        来源：{v.referrer}
+                      </div>
+                    )}
+
+                    {peek && (
+                      <div className="mt-1.5 px-2 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                        <span className="font-semibold">正在输入：</span>
+                        <span className="break-words">{peek}</span>
+                      </div>
+                    )}
+
+                    {v.openConversationId && (
+                      <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
+                        <span>
+                          会话 #{v.openTicketNo}（
+                          {v.openStatus === 'active' ? '接待中' : v.openStatus === 'queued' ? '排队中' : '留言中'}）
+                        </span>
+                        <button
+                          onClick={() => {
+                            setSelectedId(v.openConversationId);
+                            setLeftTab('chats');
+                          }}
+                          className="text-blue-600 hover:underline"
+                        >
+                          打开会话
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="mt-2 flex items-center gap-2">
+                      <button
+                        onClick={() => {
+                          setInviteFor(inviteFor === v.visitorId ? null : v.visitorId);
+                          setInviteText('');
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-xs hover:bg-blue-700"
+                      >
+                        {v.openConversationId ? '主动发消息' : '主动发起会话'}
+                      </button>
+                      <button
+                        onClick={() => setExpandedVisitor(expanded ? null : v.visitorId)}
+                        className="px-2 py-1 rounded-lg border border-slate-200 text-xs text-slate-600 hover:bg-slate-100"
+                      >
+                        {expanded ? '收起轨迹' : '浏览轨迹'}
+                      </button>
+                    </div>
+
+                    {inviteFor === v.visitorId && (
+                      <div className="mt-2 space-y-1.5">
+                        <textarea
+                          rows={2}
+                          value={inviteText}
+                          onChange={(e) => setInviteText(e.target.value)}
+                          placeholder="打个招呼，例如：您好，需要帮忙吗？"
+                          className="w-full resize-none rounded-lg border border-slate-200 px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              void inviteVisitor(v.visitorId);
+                            }
+                          }}
+                        />
+                        <div className="flex justify-end gap-1.5">
+                          <button
+                            onClick={() => setInviteFor(null)}
+                            className="px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 rounded-md"
+                          >
+                            取消
+                          </button>
+                          <button
+                            disabled={inviting || !inviteText.trim()}
+                            onClick={() => void inviteVisitor(v.visitorId)}
+                            className="px-3 py-1 text-xs rounded-md bg-blue-600 text-white disabled:opacity-50"
+                          >
+                            {inviting ? '发送中…' : '发送'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {expanded && (
+                      <ol className="mt-2 space-y-1 border-l-2 border-slate-200 pl-2">
+                        {v.recentPages.length === 0 && <li className="text-[11px] text-slate-400">暂无轨迹</li>}
+                        {v.recentPages.map((p, i) => (
+                          <li key={i} className="text-[11px] text-slate-500 truncate" title={p.url}>
+                            <span className="text-slate-400">{p.at.slice(11, 16)}</span> {p.title || p.url}
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </aside>
 
         {/* Middle: Chat Area */}
@@ -606,6 +878,14 @@ function DeskInner() {
                 })}
                 <div ref={msgEndRef} />
               </div>
+
+              {/* Sneak peek：访客正在输入 */}
+              {peekText && (
+                <div className="px-4 py-1.5 bg-amber-50 border-t border-amber-200 text-xs text-amber-900 flex items-center gap-2 shrink-0">
+                  <span className="font-semibold shrink-0">访客正在输入</span>
+                  <span className="truncate">{peekText}</span>
+                </div>
+              )}
 
               {/* Composer */}
               <div className="bg-white border-t border-slate-200 p-3 relative">

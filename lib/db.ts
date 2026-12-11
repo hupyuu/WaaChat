@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import mysql, { type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from 'mysql2/promise';
+import { runMigrations } from './migrations';
 
 export type DbParam = string | number | boolean | null | Date | Buffer;
 
@@ -30,17 +31,20 @@ export function getPool(): Pool {
 export async function ensureSchema(): Promise<void> {
   if (!globalForDb.__waachatSchemaReady) {
     globalForDb.__waachatSchemaReady = (async () => {
-      const schemaPath = path.join(process.cwd(), 'db', 'schema.sql');
-      if (!fs.existsSync(schemaPath)) return;
-      const sql = fs.readFileSync(schemaPath, 'utf8');
-      const statements = sql
-        .split(/;\s*\n/)
-        .map((s) => s.trim())
-        .filter((s) => s.length > 0 && !s.startsWith('--'));
       const pool = getPool();
-      for (const stmt of statements) {
-        await pool.query(stmt);
+      const schemaPath = path.join(process.cwd(), 'db', 'schema.sql');
+      if (fs.existsSync(schemaPath)) {
+        const sql = fs.readFileSync(schemaPath, 'utf8');
+        const statements = sql
+          .split(/;\s*\n/)
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0 && !s.startsWith('--'));
+        for (const stmt of statements) {
+          await pool.query(stmt);
+        }
       }
+      // 建表之后跑增量迁移（补列 / 补索引），见 lib/migrations.ts
+      await runMigrations(pool);
     })().catch((err) => {
       globalForDb.__waachatSchemaReady = undefined;
       throw err;
