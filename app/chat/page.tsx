@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { withBase } from '@/lib/base-path';
 
 interface Attachment {
   url: string;
@@ -298,11 +299,11 @@ function ChatInner() {
                 {m.attachments?.map((att, idx) => (
                   <div key={idx} className="mt-1.5">
                     {att.mime.startsWith('image/') ? (
-                      <a href={att.url} target="_blank" rel="noreferrer">
-                        <img src={att.url} alt={att.name} className="max-w-[220px] rounded-lg border border-black/10" />
+                      <a href={withBase(att.url)} target="_blank" rel="noreferrer">
+                        <img src={withBase(att.url)} alt={att.name} className="max-w-[220px] rounded-lg border border-black/10" />
                       </a>
                     ) : (
-                      <a href={att.url} target="_blank" rel="noreferrer" className="underline text-xs">
+                      <a href={withBase(att.url)} target="_blank" rel="noreferrer" className="underline text-xs">
                         📎 {att.name}
                       </a>
                     )}

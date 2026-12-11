@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { BASE_PATH } from '@/lib/base-path';
 
 type Provider = 'dingtalk' | 'wecom' | 'telegram' | 'feishu' | 'slack';
 
@@ -87,6 +88,7 @@ const PROVIDER_META: Record<
       { key: 'robotCode', label: 'RobotCode（可选，通常同 Client ID）' },
       { key: 'webhookUrl', label: '群自定义机器人 Webhook（通知用）', placeholder: 'https://oapi.dingtalk.com/robot/send?access_token=...' },
       { key: 'webhookSecret', label: '群机器人加签密钥（SEC 开头，可选）', secret: true },
+      { key: 'notifyUserIds', label: '通知接收人 UserID（逗号分隔，可留空；客服在钉钉里带 #单号 回复过一次会自动登记）', placeholder: 'manager1234,staff5678' },
     ],
   },
   wecom: {
@@ -245,6 +247,8 @@ export default function AdminPage() {
   }, [loadAll]);
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:3003';
+  /** 公开根地址（子路径部署时带 basePath，如 https://www.waayun.com/kf） */
+  const publicBase = origin + BASE_PATH;
 
   const createChannel = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -506,7 +510,7 @@ export default function AdminPage() {
                     {ch.lastHeartbeatAt && <span>最后心跳：{ch.lastHeartbeatAt}</span>}
                     {ch.receiveMode === 'webhook' && (
                       <span className="font-mono text-blue-600">
-                        回调地址：{origin}/api/webhooks/{ch.provider}/{ch.id}
+                        回调地址：{publicBase}/api/webhooks/{ch.provider}/{ch.id}
                       </span>
                     )}
                   </div>
@@ -605,7 +609,7 @@ export default function AdminPage() {
             <div className="lg:col-span-7 space-y-4">
               {sites.map((s) => {
                 const fullSecret = revealedSecrets[s.id];
-                const embedSnippet = `<script src="${origin}/widget.js" data-site="${s.siteKey}" data-color="${s.widgetConfig.primaryColor}" defer></script>`;
+                const embedSnippet = `<script src="${publicBase}/widget.js" data-site="${s.siteKey}" data-color="${s.widgetConfig.primaryColor}" defer></script>`;
                 return (
                   <div key={s.id} className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
                     <div className="flex items-center justify-between">

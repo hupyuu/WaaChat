@@ -4,7 +4,10 @@
 
   var script = document.currentScript;
   if (!script) return;
-  var baseUrl = script.getAttribute('data-base-url') || new URL(script.src).origin;
+  // 自动识别部署根地址：支持独立域名/端口，也支持子路径部署（如 https://x.com/kf/widget.js）
+  var srcUrl = new URL(script.src);
+  var autoBase = srcUrl.origin + srcUrl.pathname.replace(/\/widget\.js$/, '');
+  var baseUrl = (script.getAttribute('data-base-url') || autoBase).replace(/\/+$/, '');
   var siteKey = script.getAttribute('data-site') || '';
   var token = script.getAttribute('data-token') || '';
   var color = script.getAttribute('data-color') || '#2563eb';
@@ -27,18 +30,38 @@
     'margin-bottom:12px;border-radius:16px;overflow:hidden;box-shadow:0 20px 50px rgba(15,23,42,.22);' +
     'border:1px solid rgba(15,23,42,.08);background:#fff;';
 
-  var iframe = document.createElement('iframe');
-  var chatUrl =
-    baseUrl.replace(/\/+$/, '') +
-    '/chat?site=' +
-    encodeURIComponent(siteKey) +
-    (token ? '&token=' + encodeURIComponent(token) : '') +
-    '&embed=1&pageUrl=' +
-    encodeURIComponent(window.location.href);
-  iframe.src = chatUrl;
-  iframe.style.cssText = 'width:100%;height:100%;border:0;display:block;';
-  iframe.allow = 'clipboard-read; clipboard-write';
-  panel.appendChild(iframe);
+  var iframe = null;
+
+  function buildChatUrl(tok) {
+    return (
+      baseUrl.replace(/\/+$/, '') +
+      '/chat?site=' +
+      encodeURIComponent(siteKey) +
+      (tok ? '&token=' + encodeURIComponent(tok) : '') +
+      '&embed=1&pageUrl=' +
+      encodeURIComponent(window.location.href)
+    );
+  }
+
+  /**
+   * ★ iframe 懒加载：只有访客**第一次点开**聊天窗口时才创建。
+   *   原因：/chat 页面挂载即调用 /api/chat/session 建会话，
+   *   如果 widget 一加载就插 iframe，**每一次页面浏览都会在客服工作台里生成一条
+   *   「排队中」会话并触发钉钉提醒**，噪音不可接受。
+   *   懒加载后，未点开客服的访客不会产生任何会话；点开过一次后 iframe 常驻，
+   *   收起窗口时仍能收到未读角标。
+   */
+  function ensureIframe() {
+    if (iframe) return;
+    // 每次创建时重新读一次 data-token：宿主站点可以定时刷新令牌（JWT 有有效期），
+    // 这样「打开页面很久之后才点开客服」也不会因为令牌过期而退回匿名身份。
+    var liveToken = script.getAttribute('data-token') || token || '';
+    iframe = document.createElement('iframe');
+    iframe.src = buildChatUrl(liveToken);
+    iframe.style.cssText = 'width:100%;height:100%;border:0;display:block;';
+    iframe.allow = 'clipboard-read; clipboard-write';
+    panel.appendChild(iframe);
+  }
 
   var btn = document.createElement('button');
   btn.type = 'button';
@@ -63,6 +86,7 @@
 
   function setOpen(next) {
     open = next;
+    if (open) ensureIframe();
     panel.style.display = open ? 'block' : 'none';
     if (open) {
       unread = 0;

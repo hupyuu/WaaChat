@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { withBase } from '@/lib/base-path';
 
 interface Tag {
   id: number;
@@ -589,11 +590,11 @@ function DeskInner() {
                         {m.attachments?.map((att, idx) => (
                           <div key={idx} className="mt-1.5">
                             {att.mime.startsWith('image/') ? (
-                              <a href={att.url} target="_blank" rel="noreferrer">
-                                <img src={att.url} alt={att.name} className="max-w-[260px] rounded-lg" />
+                              <a href={withBase(att.url)} target="_blank" rel="noreferrer">
+                                <img src={withBase(att.url)} alt={att.name} className="max-w-[260px] rounded-lg" />
                               </a>
                             ) : (
-                              <a href={att.url} target="_blank" rel="noreferrer" className="underline text-xs">
+                              <a href={withBase(att.url)} target="_blank" rel="noreferrer" className="underline text-xs">
                                 📎 {att.name}
                               </a>
                             )}

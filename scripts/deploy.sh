@@ -30,10 +30,13 @@ docker run -d \
   "$IMAGE" >/dev/null
 
 sleep 3
+# 子路径部署时，健康检查要带 basePath（Next 只在 basePath 下挂路由）
+BASE_PATH="$(grep -E '^NEXT_PUBLIC_BASE_PATH=' "$(pwd)/.env.local" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '"' | tr -d "'" || true)"
+BASE_PATH="${BASE_PATH%/}"
 for i in $(seq 1 10); do
-  code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:${PORT}/api/health" || echo 000)
+  code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:${PORT}${BASE_PATH}/api/health" || echo 000)
   if [[ "$code" == "200" ]]; then
-    echo "✓ $APP_NAME is healthy → http://127.0.0.1:${PORT}"
+    echo "✓ $APP_NAME is healthy → http://127.0.0.1:${PORT}${BASE_PATH}"
     exit 0
   fi
   echo "  waiting for health (${code})..."

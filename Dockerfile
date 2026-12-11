@@ -18,6 +18,6 @@ USER nextjs
 EXPOSE 3003
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:3003/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "const b=(process.env.NEXT_PUBLIC_BASE_PATH||'').replace(/\/+$/,'');const hit=(p)=>fetch('http://127.0.0.1:3003'+p+'/api/health').then(r=>r.ok);hit(b).then(ok=>process.exit(ok?0:1)).catch(()=>hit('').then(ok=>process.exit(ok?0:1)).catch(()=>process.exit(1)))"
 
 CMD ["node", "server.js"]
