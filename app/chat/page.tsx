@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { withBase } from '@/lib/base-path';
+import { EmojiPicker } from '@/components/emoji-picker';
 
 interface Attachment {
   url: string;
@@ -14,11 +15,17 @@ interface Attachment {
 interface ChatMessage {
   id: number;
   senderType: 'visitor' | 'agent' | 'system';
+  /** V1.5 · 批次 5：用于判断「这条是不是我发的」（撤回权限） */
+  senderId?: string;
   senderName: string;
   msgType: string;
   content: string;
   attachments: Attachment[];
+  source?: string;
   createdAt: string;
+  /** V1.5 · 批次 5：编辑 / 撤回标记（撤回后 content 与 attachments 由服务端清空） */
+  editedAt?: string | null;
+  recalledAt?: string | null;
 }
 
 interface QueueInfo {
@@ -58,6 +65,15 @@ interface SessionData {
   queue?: QueueInfo | null;
 }
 
+/** V1.5 · 批次 5：满意度弹窗的五档表情 */
+const CSAT_FACES: { score: number; emoji: string; label: string }[] = [
+  { score: 1, emoji: '😠', label: '非常不满意' },
+  { score: 2, emoji: '😕', label: '不太满意' },
+  { score: 3, emoji: '😐', label: '一般' },
+  { score: 4, emoji: '🙂', label: '满意' },
+  { score: 5, emoji: '😍', label: '非常满意' },
+];
+
 function ChatInner() {
   const sp = useSearchParams();
   const siteKey = sp.get('site') || '';
@@ -74,13 +90,23 @@ function ChatInner() {
   const [csatScore, setCsatScore] = useState(5);
   const [csatComment, setCsatComment] = useState('');
   const [csatDone, setCsatDone] = useState(false);
+  /** V1.5 · 批次 5：满意度弹窗（替代原来塞在消息流里的内联卡片） */
+  const [csatOpen, setCsatOpen] = useState(false);
+  const [csatSkipped, setCsatSkipped] = useState(false);
+  const [csatSubmitting, setCsatSubmitting] = useState(false);
+  /** V1.5 · 批次 5：客服「正在输入」——按客服 id 记时间戳，过期自动清 */
+  const [agentTyping, setAgentTyping] = useState<Record<number, { name: string; at: number }>>({});
+  const [showEmoji, setShowEmoji] = useState(false);
   /** 自动问候语（由宿主页面 widget.js 的触发器 postMessage 过来，不落库、不算真实消息） */
   const [greeting, setGreeting] = useState<{ agentName: string; message: string } | null>(null);
   const [queue, setQueue] = useState<QueueInfo | null>(null);
 
   const listRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 撤回请求进行中的消息 id（防止重复点击） */
+  const recallingRef = useRef<number | null>(null);
 
   /** 接收宿主页面转发的自动问候语；挂载后通知宿主「我已就绪」（应对 iframe 早已加载完的情况） */
   useEffect(() => {
@@ -155,6 +181,12 @@ function ChatInner() {
         setMessages(json.data.messages || []);
         setQueue(json.data.queue ?? null);
         setCsatDone(Boolean(json.data.conversation.csatScore));
+        // 新会话要重新给一次评价机会
+        setCsatSkipped(false);
+        setCsatOpen(false);
+        setCsatScore(5);
+        setCsatComment('');
+        setAgentTyping({});
         scrollToBottom();
       } catch (e) {
         setError(e instanceof Error ? e.message : '连接客服失败');
@@ -200,6 +232,15 @@ function ChatInner() {
         if (m) {
           setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
           scrollToBottom();
+          // 客服开口了 → 「正在输入」提示立刻收掉（否则要等 3 秒过期）
+          if (m.senderType === 'agent') {
+            setAgentTyping((prev) => {
+              if (Object.keys(prev).length === 0) return prev;
+              const next = { ...prev };
+              delete next[Number(m.senderId ?? 0)];
+              return next;
+            });
+          }
           if (m.senderType === 'agent' && isEmbed && window.parent !== window) {
             window.parent.postMessage({ source: 'waachat', type: 'unread', count: 1 }, '*');
           }
@@ -212,6 +253,43 @@ function ChatInner() {
         }
       } catch {
         void refresh();
+      }
+    });
+
+    /**
+     * V1.5 · 批次 5：客服编辑 / 撤回消息后，服务端会把整条消息重新推一遍。
+     * ⚠️ 必须**按 id 替换**，不能追加（否则会出现「撤回了一条又冒出一条新的」）。
+     */
+    es.addEventListener('message.updated', (ev) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data) as { payload?: { message?: ChatMessage } };
+        const m = parsed.payload?.message;
+        if (!m) {
+          void refresh();
+          return;
+        }
+        setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, ...m } : x)));
+      } catch {
+        void refresh();
+      }
+    });
+
+    /** V1.5 · 批次 5：客服「正在输入」 */
+    es.addEventListener('agent.typing', (ev) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data) as {
+          payload?: { agentId?: number; agentName?: string; isTyping?: boolean };
+        };
+        const p = parsed.payload;
+        if (!p?.agentId) return;
+        setAgentTyping((prev) => {
+          const next = { ...prev };
+          if (p.isTyping === false) delete next[Number(p.agentId)];
+          else next[Number(p.agentId)] = { name: p.agentName || '客服', at: Date.now() };
+          return next;
+        });
+      } catch {
+        // ignore
       }
     });
 
@@ -257,6 +335,25 @@ function ChatInner() {
       clearInterval(timer);
     };
   }, [session?.conversation.id, session?.visitor.visitorToken, session?.site.siteKey, queue?.queued]);
+
+  /** V1.5 · 批次 5：客服「正在输入」超过 3 秒没续期就自动消失（避免客服切走时一直挂着） */
+  useEffect(() => {
+    if (Object.keys(agentTyping).length === 0) return;
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setAgentTyping((prev) => {
+        const entries = Object.entries(prev).filter(([, v]) => now - v.at < 3000);
+        if (entries.length === Object.keys(prev).length) return prev;
+        return Object.fromEntries(entries);
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [agentTyping]);
+
+  /** V1.5 · 批次 5：会话被客服结束后弹出满意度评价（只弹一次，可跳过） */
+  useEffect(() => {
+    if (session?.conversation.status === 'resolved' && !csatDone && !csatSkipped) setCsatOpen(true);
+  }, [session?.conversation.status, csatDone, csatSkipped]);
 
   const sendMessage = async (content: string, attachments: Attachment[] = []) => {
     if (!session || sending) return;
@@ -308,19 +405,76 @@ function ChatInner() {
   };
 
   const submitCsat = async () => {
-    if (!session) return;
-    await fetch(`/api/chat/conversations/${session.conversation.id}/csat`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Visitor-Token': session.visitor.visitorToken,
-      },
-      body: JSON.stringify({ score: csatScore, comment: csatComment }),
+    if (!session || csatSubmitting) return;
+    setCsatSubmitting(true);
+    try {
+      const res = await fetch(`/api/chat/conversations/${session.conversation.id}/csat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Visitor-Token': session.visitor.visitorToken,
+        },
+        body: JSON.stringify({ score: csatScore, comment: csatComment }),
+      });
+      const json = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+      if (json && json.ok === false) throw new Error(json.error || '提交失败');
+      setCsatDone(true);
+      // 弹窗保持打开一小会儿显示「感谢」，随后自动收起
+      setTimeout(() => setCsatOpen(false), 1500);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '提交失败');
+    } finally {
+      setCsatSubmitting(false);
+    }
+  };
+
+  /** V1.5 · 批次 5：访客撤回自己刚发的消息（服务端限 2 分钟、仅 web 来源） */
+  const recallMessage = async (msgId: number) => {
+    if (!session || recallingRef.current === msgId) return;
+    recallingRef.current = msgId;
+    try {
+      const res = await fetch(`/api/chat/conversations/${session.conversation.id}/messages/${msgId}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Visitor-Token': session.visitor.visitorToken,
+        },
+        body: JSON.stringify({ action: 'recall' }),
+      });
+      const json = (await res.json()) as { ok: boolean; data?: { message: ChatMessage }; error?: string };
+      if (!json.ok) throw new Error(json.error || '撤回失败');
+      if (json.data?.message) {
+        const m = json.data.message;
+        setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, ...m } : x)));
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '撤回失败');
+    } finally {
+      recallingRef.current = null;
+    }
+  };
+
+  /** V1.5 · 批次 5：表情插入到光标处（而不是永远追加到末尾） */
+  const insertEmoji = (emoji: string) => {
+    const el = inputRef.current;
+    const start = el?.selectionStart ?? text.length;
+    const end = el?.selectionEnd ?? text.length;
+    const next = text.slice(0, start) + emoji + text.slice(end);
+    setText(next);
+    reportTyping(next);
+    setShowEmoji(false);
+    requestAnimationFrame(() => {
+      if (!el) return;
+      el.focus();
+      const pos = start + emoji.length;
+      el.setSelectionRange(pos, pos);
     });
-    setCsatDone(true);
   };
 
   const primary = session?.site.widgetConfig.primaryColor || '#2563eb';
+
+  /** 正在输入的客服名（同一客服只显示一次） */
+  const typingNames = Array.from(new Set(Object.values(agentTyping).map((v) => v.name)));
 
   if (error && !session) {
     return (
@@ -411,10 +565,43 @@ function ChatInner() {
               </div>
             );
           }
+
+          // V1.5 · 批次 5：已撤回的消息只留一行灰字（服务端已清空原文与附件）
+          if (m.recalledAt) {
+            const mine = isVisitor && String(m.senderId ?? '') === String(session?.visitor.id ?? '');
+            return (
+              <div key={m.id} className="flex justify-center">
+                <div className="text-[11px] text-slate-400 italic px-3 py-1" data-testid="recalled-message">
+                  {mine ? '你撤回了一条消息' : `${m.senderName} 撤回了一条消息`}
+                </div>
+              </div>
+            );
+          }
+
+          // 只有「我自己从网页端发出、且还没撤回」的消息才允许撤回（服务端还会再校验 2 分钟窗口）
+          const canRecall =
+            isVisitor &&
+            !m.recalledAt &&
+            m.source === 'web' &&
+            String(m.senderId ?? '') === String(session?.visitor.id ?? '');
+
           return (
-            <div key={m.id} className={`flex flex-col ${isVisitor ? 'items-end' : 'items-start'}`}>
-              <div className="text-[11px] text-slate-400 mb-1 px-1">
-                {isVisitor ? '我' : m.senderName} · {m.createdAt.slice(11, 16)}
+            <div key={m.id} className={`group flex flex-col ${isVisitor ? 'items-end' : 'items-start'}`}>
+              <div className="text-[11px] text-slate-400 mb-1 px-1 flex items-center gap-1">
+                <span>
+                  {isVisitor ? '我' : m.senderName} · {m.createdAt.slice(11, 16)}
+                </span>
+                {m.editedAt && <span className="text-slate-400">（已编辑）</span>}
+                {canRecall && (
+                  <button
+                    type="button"
+                    aria-label="撤回消息"
+                    onClick={() => void recallMessage(m.id)}
+                    className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity text-[11px] text-slate-400 hover:text-slate-600 underline"
+                  >
+                    撤回
+                  </button>
+                )}
               </div>
               <div
                 className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 text-sm whitespace-pre-wrap break-words ${
@@ -442,41 +629,23 @@ function ChatInner() {
             </div>
           );
         })}
-
-        {session?.conversation.status === 'resolved' && !csatDone && (
-          <div className="bg-white border border-slate-200 rounded-xl p-4 text-center space-y-2">
-            <div className="text-sm font-medium text-slate-800">本次会话已结束，请为客服打分</div>
-            <div className="flex justify-center gap-1.5">
-              {[1, 2, 3, 4, 5].map((n) => (
-                <button
-                  key={n}
-                  onClick={() => setCsatScore(n)}
-                  className={`text-2xl ${n <= csatScore ? 'text-amber-400' : 'text-slate-300'}`}
-                >
-                  ★
-                </button>
-              ))}
-            </div>
-            <input
-              className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-lg"
-              placeholder="可选：留下您的建议…"
-              value={csatComment}
-              onChange={(e) => setCsatComment(e.target.value)}
-            />
-            <button
-              onClick={submitCsat}
-              className="px-4 py-1.5 text-xs text-white rounded-lg"
-              style={{ backgroundColor: primary }}
-            >
-              提交评价
-            </button>
-          </div>
-        )}
       </div>
 
       {error && <div className="px-3 py-1.5 text-xs text-red-600 bg-red-50 border-t border-red-100">{error}</div>}
 
-      <div className="p-3 border-t border-slate-200 bg-white shrink-0">
+      {/* V1.5 · 批次 5：客服「正在输入」提示（放在输入框上方，不占消息流） */}
+      {typingNames.length > 0 && (
+        <div className="px-4 py-1 text-[11px] text-slate-500 bg-white border-t border-slate-100" aria-live="polite">
+          {typingNames.join('、')} 正在输入…
+        </div>
+      )}
+
+      <div className="p-3 border-t border-slate-200 bg-white shrink-0 relative">
+        {showEmoji && (
+          <div className="absolute bottom-full left-3 mb-2 z-20">
+            <EmojiPicker onPick={insertEmoji} />
+          </div>
+        )}
         <div className="flex items-end gap-2">
           <input
             ref={fileRef}
@@ -498,7 +667,20 @@ function ChatInner() {
           >
             {uploading ? '…' : '📎'}
           </button>
+          <button
+            type="button"
+            aria-label="表情"
+            aria-expanded={showEmoji}
+            onClick={() => setShowEmoji((v) => !v)}
+            className={`p-2 rounded-lg text-sm shrink-0 ${
+              showEmoji ? 'bg-slate-200 text-slate-700' : 'text-slate-500 hover:bg-slate-100'
+            }`}
+            title="插入表情"
+          >
+            😊
+          </button>
           <textarea
+            ref={inputRef}
             rows={2}
             className="flex-1 resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             placeholder="输入消息，Enter 发送（支持粘贴截图）…"
@@ -533,6 +715,80 @@ function ChatInner() {
           </button>
         </div>
       </div>
+
+      {/* V1.5 · 批次 5：满意度评价弹窗（会话结束后弹出，可跳过；提交后显示感谢） */}
+      {csatOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="满意度评价"
+        >
+          <div className="w-full max-w-xs rounded-2xl bg-white p-5 shadow-xl">
+            {csatDone ? (
+              <div className="py-4 text-center">
+                <div className="text-3xl mb-2">🎉</div>
+                <div className="text-sm font-medium text-slate-800">感谢您的评价</div>
+                <div className="text-xs text-slate-500 mt-1">我们会继续改进服务</div>
+              </div>
+            ) : (
+              <>
+                <div className="text-sm font-semibold text-slate-800 text-center">本次会话已结束</div>
+                <div className="text-xs text-slate-500 text-center mt-1">请为客服的服务打个分</div>
+                <div className="flex justify-center gap-2 my-4">
+                  {CSAT_FACES.map((f) => (
+                    <button
+                      key={f.score}
+                      type="button"
+                      aria-label={`评分 ${f.score} 分`}
+                      aria-pressed={csatScore === f.score}
+                      onClick={() => setCsatScore(f.score)}
+                      className={`w-11 h-11 rounded-full text-2xl flex items-center justify-center transition-transform ${
+                        csatScore === f.score
+                          ? 'scale-110 bg-amber-50 ring-2 ring-amber-400'
+                          : 'bg-slate-50 hover:bg-slate-100 opacity-70'
+                      }`}
+                    >
+                      {f.emoji}
+                    </button>
+                  ))}
+                </div>
+                <div className="text-center text-xs text-amber-600 mb-3">
+                  {CSAT_FACES.find((f) => f.score === csatScore)?.label}
+                </div>
+                <textarea
+                  rows={2}
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg resize-none focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="可选：留下您的建议…"
+                  value={csatComment}
+                  onChange={(e) => setCsatComment(e.target.value)}
+                />
+                <div className="flex items-center gap-2 mt-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCsatSkipped(true);
+                      setCsatOpen(false);
+                    }}
+                    className="flex-1 py-2 text-xs text-slate-500 rounded-lg hover:bg-slate-100"
+                  >
+                    跳过
+                  </button>
+                  <button
+                    type="button"
+                    disabled={csatSubmitting}
+                    onClick={() => void submitCsat()}
+                    className="flex-1 py-2 text-xs text-white rounded-lg disabled:opacity-50"
+                    style={{ backgroundColor: primary }}
+                  >
+                    {csatSubmitting ? '提交中…' : '提交评价'}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -6,6 +6,10 @@ export interface RealtimeEvent {
     | 'conversation.created'
     | 'conversation.updated'
     | 'message.created'
+    // V1.5 · 批次 5：消息编辑 / 撤回
+    | 'message.updated'
+    // V1.5 · 批次 5：@同事 / 协作人变化
+    | 'participants.updated'
     | 'channel.status'
     | 'typing'
     // V1.5 · 访客实时追踪 / 主动邀请

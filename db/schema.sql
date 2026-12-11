@@ -119,6 +119,17 @@ CREATE TABLE IF NOT EXISTS lc_conversation_bindings (
   CONSTRAINT fk_bind_chan FOREIGN KEY (channel_id) REFERENCES lc_channels(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS lc_conversation_participants (
+  conversation_id BIGINT UNSIGNED NOT NULL,
+  agent_id BIGINT UNSIGNED NOT NULL,
+  invited_by_agent_id BIGINT UNSIGNED NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (conversation_id, agent_id),
+  KEY idx_cp_agent (agent_id, conversation_id),
+  CONSTRAINT fk_cp_conv FOREIGN KEY (conversation_id) REFERENCES lc_conversations(id) ON DELETE CASCADE,
+  CONSTRAINT fk_cp_agent FOREIGN KEY (agent_id) REFERENCES lc_agents(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS lc_messages (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   conversation_id BIGINT UNSIGNED NOT NULL,
@@ -131,6 +142,8 @@ CREATE TABLE IF NOT EXISTS lc_messages (
   attachments_json JSON NULL,
   source ENUM('web','desk','dingtalk','wecom','telegram','feishu','slack') NOT NULL DEFAULT 'web',
   external_msg_id VARCHAR(191) NULL,
+  edited_at DATETIME NULL,
+  recalled_at DATETIME NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY idx_msg_conv (conversation_id, id),
   UNIQUE KEY uq_msg_ext (source, external_msg_id),

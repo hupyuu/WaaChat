@@ -57,6 +57,18 @@ export const COLUMN_MIGRATIONS: ColumnMigration[] = [
     column: 'queued_at',
     ddl: 'ADD COLUMN `queued_at` DATETIME NULL',
   },
+  {
+    name: '20261214_msg_edited_at',
+    table: 'lc_messages',
+    column: 'edited_at',
+    ddl: 'ADD COLUMN `edited_at` DATETIME NULL AFTER `external_msg_id`',
+  },
+  {
+    name: '20261214_msg_recalled_at',
+    table: 'lc_messages',
+    column: 'recalled_at',
+    ddl: 'ADD COLUMN `recalled_at` DATETIME NULL AFTER `edited_at`',
+  },
 ];
 
 export const INDEX_MIGRATIONS: IndexMigration[] = [

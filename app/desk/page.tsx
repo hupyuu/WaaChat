@@ -4,6 +4,13 @@ import Link from 'next/link';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { withBase } from '@/lib/base-path';
+import { EmojiPicker } from '@/components/emoji-picker';
+import {
+  getDesktopNotificationPermission,
+  playNotificationBeep,
+  requestDesktopNotificationPermission,
+  showDesktopNotification,
+} from '@/lib/notify';
 import type { OnlineVisitor } from '@/lib/repos/presence';
 
 interface Tag {
@@ -41,6 +48,16 @@ const ROUTING_MODE_LABEL: Record<string, string> = {
   least_busy: '空闲优先',
 };
 
+/** V1.5 · 批次 5：协作人（被 @ 进来一起接待的同事，不改变负责人） */
+interface Participant {
+  conversationId: number;
+  agentId: number;
+  displayName: string;
+  status: 'online' | 'away' | 'offline';
+  invitedByAgentId: number | null;
+  createdAt: string;
+}
+
 interface Conversation {
   id: number;
   ticketNo: string;
@@ -62,6 +79,8 @@ interface Conversation {
   csatScore: number | null;
   csatComment: string;
   tags: Tag[];
+  /** V1.5 · 批次 5：协作人（列表与详情接口都会返回） */
+  participants: Participant[];
 }
 
 interface Attachment {
@@ -74,12 +93,17 @@ interface Attachment {
 interface Message {
   id: number;
   senderType: 'visitor' | 'agent' | 'system';
+  /** 发送者 id（字符串化）；客服消息 = 客服 id，用于判断「是不是我发的」 */
+  senderId: string;
   senderName: string;
   isInternalNote: boolean;
   msgType: string;
   content: string;
   attachments: Attachment[];
   source: string;
+  /** V1.5 · 批次 5：编辑 / 撤回时间（null = 未改过） */
+  editedAt: string | null;
+  recalledAt: string | null;
   createdAt: string;
 }
 
@@ -152,6 +176,22 @@ function DeskInner() {
   const [uploading, setUploading] = useState(false);
   const [sseConnected, setSseConnected] = useState(false);
 
+  // ---- V1.5 · 批次 5：表情 / 编辑撤回 / @同事 / 提示音 ----
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editingText, setEditingText] = useState('');
+  const [inviteOpen, setInviteOpen] = useState(false);
+  /** 输入框里 `@` 触发的提及：start = `@` 的下标，query = `@` 后面已敲的字 */
+  const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
+  /** conversationId -> agentId -> { name, at }：其它客服正在输入（~3 秒无事件自动清） */
+  const [agentTypingByConv, setAgentTypingByConv] = useState<
+    Record<number, Record<number, { name: string; at: number }>>
+  >({});
+  /** 提示音开关（localStorage['waachat_desk_sound'] = '0' 表示关闭，默认开） */
+  const [soundOn, setSoundOn] = useState(true);
+  /** 桌面通知权限（挂载后再读，避免 SSR 不一致） */
+  const [desktopPerm, setDesktopPerm] = useState<NotificationPermission | 'unsupported' | null>(null);
+
   // ---- 实时访客追踪 / Sneak peek ----
   const [leftTab, setLeftTab] = useState<'chats' | 'visitors'>('chats');
   const [visitors, setVisitors] = useState<OnlineVisitor[]>([]);
@@ -165,6 +205,19 @@ function DeskInner() {
 
   const msgEndRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  /** SSE 回调里要读最新值、又不想让 EventSource 反复重连，所以走 ref */
+  const meRef = useRef(me);
+  const soundOnRef = useRef(true);
+  const conversationsRef = useRef<Conversation[]>([]);
+  const activeConvRef = useRef<Conversation | null>(null);
+  /** 「我正在输入」上报状态：首次敲键发一次，之后最多每 2s 续一次，停手 3s 发 false */
+  const typingRef = useRef<{
+    convId: number | null;
+    isTyping: boolean;
+    lastSentAt: number;
+    timer: ReturnType<typeof setTimeout> | null;
+  }>({ convId: null, isTyping: false, lastSentAt: 0, timer: null });
 
   const loadMe = useCallback(async () => {
     const res = await fetch('/api/auth/me');
@@ -252,6 +305,12 @@ function DeskInner() {
     }
   }, [siteFilter]);
 
+  /** V1.5 · 批次 5：把最新的协作人写回当前会话 + 左侧列表 */
+  const applyParticipants = useCallback((convId: number, participants: Participant[]) => {
+    setActiveConv((prev) => (prev && prev.id === convId ? { ...prev, participants } : prev));
+    setConversations((prev) => prev.map((c) => (c.id === convId ? { ...c, participants } : c)));
+  }, []);
+
   /** 客服主动向在线访客发起会话 */
   const inviteVisitor = async (visitorId: number) => {
     const message = inviteText.trim();
@@ -318,9 +377,29 @@ function DeskInner() {
       try {
         const parsed = JSON.parse((ev as MessageEvent).data) as {
           conversationId?: number;
-          payload?: { message?: Message };
+          payload?: { message?: Message; ticketNo?: string };
         };
         void loadList();
+
+        // V1.5 · 批次 5：访客新消息 → 提示音 + 桌面通知
+        // 只在「不是当前正在看的会话」或「页面在后台」时提醒；客服 / 系统消息不响
+        const incoming = parsed.payload?.message;
+        if (incoming && incoming.senderType === 'visitor') {
+          const convId = parsed.conversationId;
+          const currentVisible = !!convId && convId === selectedId && document.visibilityState !== 'hidden';
+          if (!currentVisible) {
+            if (soundOnRef.current) playNotificationBeep();
+            if (getDesktopNotificationPermission() === 'granted') {
+              const known =
+                conversationsRef.current.find((c) => c.id === convId) ??
+                (activeConvRef.current && activeConvRef.current.id === convId ? activeConvRef.current : null);
+              const visitorName = known?.visitorName || incoming.senderName || '访客';
+              const ticketNo = known?.ticketNo || parsed.payload?.ticketNo || '';
+              showDesktopNotification(`${visitorName} · #${ticketNo}`, (incoming.content || '').slice(0, 80));
+            }
+          }
+        }
+
         if (parsed.conversationId && parsed.conversationId === selectedId) {
           if (parsed.payload?.message) {
             const m = parsed.payload.message;
@@ -341,6 +420,86 @@ function DeskInner() {
     es.addEventListener('conversation.created', onEvent);
     es.addEventListener('conversation.updated', onEvent);
     es.addEventListener('message.created', onEvent);
+
+    // V1.5 · 批次 5：消息被编辑 / 撤回 → **按 id 替换**（不是追加）
+    const onMessageUpdated = (ev: Event) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data) as {
+          conversationId?: number;
+          payload?: { message?: Message };
+        };
+        const m = parsed.payload?.message;
+        if (m) {
+          setMessages((prev) => prev.map((x) => (x.id === m.id ? m : x)));
+        }
+        void loadList();
+      } catch {
+        void loadList();
+      }
+    };
+    es.addEventListener('message.updated', onMessageUpdated);
+
+    // V1.5 · 批次 5：协作人变化
+    const onParticipantsEvent = (ev: Event) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data) as {
+          conversationId?: number;
+          payload?: { participants?: Participant[] };
+        };
+        const participants = parsed.payload?.participants;
+        if (parsed.conversationId && Array.isArray(participants)) {
+          applyParticipants(parsed.conversationId, participants);
+        }
+      } catch {
+        // ignore
+      }
+    };
+    es.addEventListener('participants.updated', onParticipantsEvent);
+
+    // V1.5 · 批次 5：其它客服正在输入（3 秒无新事件自动清；isTyping:false 立即清）
+    const onAgentTyping = (ev: Event) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data) as {
+          conversationId?: number;
+          payload?: { agentId?: number; agentName?: string; isTyping?: boolean };
+        };
+        const convId = parsed.conversationId;
+        const p = parsed.payload;
+        if (!convId || !p || typeof p.agentId !== 'number') return;
+        const agentId = p.agentId;
+        if (meRef.current && agentId === meRef.current.id) return;
+        const name = p.agentName || '客服';
+
+        if (p.isTyping === false) {
+          setAgentTypingByConv((prev) => {
+            const forConv = prev[convId];
+            if (!forConv || !(agentId in forConv)) return prev;
+            const nextForConv = { ...forConv };
+            delete nextForConv[agentId];
+            return { ...prev, [convId]: nextForConv };
+          });
+          return;
+        }
+
+        setAgentTypingByConv((prev) => ({
+          ...prev,
+          [convId]: { ...(prev[convId] ?? {}), [agentId]: { name, at: Date.now() } },
+        }));
+        setTimeout(() => {
+          setAgentTypingByConv((prev) => {
+            const forConv = prev[convId];
+            const entry = forConv?.[agentId];
+            if (!entry || Date.now() - entry.at < 2900) return prev;
+            const nextForConv = { ...forConv };
+            delete nextForConv[agentId];
+            return { ...prev, [convId]: nextForConv };
+          });
+        }, 3100);
+      } catch {
+        // ignore
+      }
+    };
+    es.addEventListener('agent.typing', onAgentTyping);
 
     // V1.5 · 批次 3：客服状态变化 / 排队队列变化 → 刷新列表（接待量、分配结果）
     const onRoutingEvent = () => {
@@ -372,7 +531,51 @@ function DeskInner() {
     es.addEventListener('visitor.left', onVisitorEvent);
 
     return () => es.close();
-  }, [selectedId, loadList, loadDetail, loadVisitors]);
+  }, [selectedId, loadList, loadDetail, loadVisitors, applyParticipants]);
+
+  // V1.5 · 批次 5：提示音 / 桌面通知的初始状态（放 effect 里读，避免 SSR 不一致）
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem('waachat_desk_sound') === '0') {
+        soundOnRef.current = false;
+        setSoundOn(false);
+      }
+    } catch {
+      // ignore
+    }
+    setDesktopPerm(getDesktopNotificationPermission());
+  }, []);
+
+  // SSE 回调里要读最新值的几个 ref
+  useEffect(() => {
+    meRef.current = me;
+  }, [me]);
+  useEffect(() => {
+    soundOnRef.current = soundOn;
+  }, [soundOn]);
+  useEffect(() => {
+    conversationsRef.current = conversations;
+  }, [conversations]);
+  useEffect(() => {
+    activeConvRef.current = activeConv;
+  }, [activeConv]);
+
+  // 切换会话：收起浮层、退出编辑态
+  useEffect(() => {
+    setEmojiOpen(false);
+    setInviteOpen(false);
+    setMention(null);
+    setEditingId(null);
+    setEditingText('');
+  }, [selectedId]);
+
+  // 切换会话 / 离开页面时，把上一个会话的「正在输入」收掉
+  useEffect(() => {
+    return () => {
+      stopTyping();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId]);
 
   const sendMessage = async (content: string, attachments: Attachment[] = []) => {
     if (!selectedId || sending) return;
@@ -388,6 +591,11 @@ function DeskInner() {
       if (json.ok && json.data?.message) {
         setMessages((prev) => (prev.some((x) => x.id === json.data!.message.id) ? prev : [...prev, json.data!.message]));
         setDraft('');
+        // V1.5 · 批次 5：消息已发出，立刻告诉访客「我不打字了」
+        stopTyping();
+        setMention(null);
+        setInviteOpen(false);
+        setEmojiOpen(false);
         requestAnimationFrame(() => msgEndRef.current?.scrollIntoView({ behavior: 'smooth' }));
       }
     } finally {
@@ -411,6 +619,201 @@ function DeskInner() {
   const showNotice = (text: string) => {
     setNotice(text);
     setTimeout(() => setNotice((prev) => (prev === text ? '' : prev)), 5000);
+  };
+
+  // ------------------------------------------------------------------
+  // V1.5 · 批次 5：客服 → 访客「正在输入」上报
+  // ------------------------------------------------------------------
+  const postTyping = (convId: number, isTyping: boolean) => {
+    void fetch(`/api/desk/conversations/${convId}/typing`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ isTyping }),
+    }).catch(() => {});
+  };
+
+  /** 停手 / 发送 / 清空 / 切会话时调用：立即发一次 isTyping:false（没在打字就不重复发） */
+  const stopTyping = () => {
+    const st = typingRef.current;
+    if (st.timer) {
+      clearTimeout(st.timer);
+      st.timer = null;
+    }
+    st.lastSentAt = 0;
+    if (st.isTyping && st.convId) {
+      st.isTyping = false;
+      postTyping(st.convId, false);
+    } else {
+      st.isTyping = false;
+    }
+  };
+
+  /** 每次输入框内容变化时调用：有内容且不是内部备注才算「正在输入」 */
+  const notifyTyping = (value: string) => {
+    if (!selectedId) return;
+    const st = typingRef.current;
+    if (st.convId !== selectedId) {
+      // 换会话了：先把上一个会话的「正在输入」收掉
+      if (st.isTyping && st.convId) postTyping(st.convId, false);
+      if (st.timer) clearTimeout(st.timer);
+      st.convId = selectedId;
+      st.isTyping = false;
+      st.lastSentAt = 0;
+      st.timer = null;
+    }
+    if (!value || isInternalNote) {
+      stopTyping();
+      return;
+    }
+    const now = Date.now();
+    if (!st.isTyping || now - st.lastSentAt >= 2000) {
+      st.isTyping = true;
+      st.lastSentAt = now;
+      postTyping(selectedId, true);
+    }
+    if (st.timer) clearTimeout(st.timer);
+    st.timer = setTimeout(() => {
+      st.isTyping = false;
+      st.lastSentAt = 0;
+      st.timer = null;
+      postTyping(selectedId, false);
+    }, 3000);
+  };
+
+  // ------------------------------------------------------------------
+  // V1.5 · 批次 5：表情面板 —— 插到光标处
+  // ------------------------------------------------------------------
+  const insertEmoji = (emoji: string) => {
+    const el = textareaRef.current;
+    const start = el?.selectionStart ?? draft.length;
+    const end = el?.selectionEnd ?? draft.length;
+    const next = `${draft.slice(0, start)}${emoji}${draft.slice(end)}`;
+    setDraft(next);
+    notifyTyping(next);
+    setEmojiOpen(false);
+    const pos = start + emoji.length;
+    requestAnimationFrame(() => {
+      const ta = textareaRef.current;
+      if (!ta) return;
+      ta.focus();
+      ta.setSelectionRange(pos, pos);
+    });
+  };
+
+  // ------------------------------------------------------------------
+  // V1.5 · 批次 5：消息编辑 / 撤回（服务端还会再校验一遍归属、来源与 15 分钟时间窗）
+  // ------------------------------------------------------------------
+  const patchMessage = async (msgId: number, body: { action: 'edit' | 'recall'; content?: string }) => {
+    if (!selectedId) return null;
+    const res = await fetch(`/api/desk/conversations/${selectedId}/messages/${msgId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const json = (await res.json().catch(() => ({ ok: false, error: '操作失败' }))) as {
+      ok: boolean;
+      data?: { message?: Message };
+      error?: string;
+    };
+    if (!json.ok || !json.data?.message) {
+      showNotice(json.error || '操作失败');
+      return null;
+    }
+    const updated = json.data.message;
+    setMessages((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+    void loadList();
+    return updated;
+  };
+
+  const saveEdit = async (msgId: number) => {
+    const updated = await patchMessage(msgId, { action: 'edit', content: editingText });
+    if (updated) {
+      setEditingId(null);
+      setEditingText('');
+    }
+  };
+
+  const recallMessage = async (msgId: number) => {
+    const updated = await patchMessage(msgId, { action: 'recall' });
+    if (updated && editingId === msgId) {
+      setEditingId(null);
+      setEditingText('');
+    }
+  };
+
+  // ------------------------------------------------------------------
+  // V1.5 · 批次 5：@同事 / 协作人
+  // ------------------------------------------------------------------
+  const inviteColleague = async (agentId: number) => {
+    if (!selectedId) return;
+    const res = await fetch(`/api/desk/conversations/${selectedId}/participants`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agentId }),
+    });
+    const json = (await res.json().catch(() => ({ ok: false, error: '邀请失败' }))) as {
+      ok: boolean;
+      data?: { participants?: Participant[]; added?: boolean };
+      error?: string;
+    };
+    if (!json.ok) {
+      showNotice(json.error || '邀请失败');
+      return;
+    }
+    const participants = json.data?.participants;
+    if (Array.isArray(participants)) applyParticipants(selectedId, participants);
+    // 只邀请、不往访客可见的输入框里插字：把用来唤起面板的 `@xxx` 去掉
+    if (mention) {
+      const { start, query } = mention;
+      setDraft((prev) => {
+        const s = Math.max(0, Math.min(start, prev.length));
+        const e = Math.min(prev.length, s + 1 + query.length);
+        return `${prev.slice(0, s)}${prev.slice(e)}`;
+      });
+    }
+    setMention(null);
+    setInviteOpen(false);
+    void loadList();
+  };
+
+  const removeColleague = async (agentId: number) => {
+    if (!selectedId) return;
+    const res = await fetch(`/api/desk/conversations/${selectedId}/participants?agentId=${agentId}`, {
+      method: 'DELETE',
+    });
+    const json = (await res.json().catch(() => ({ ok: false, error: '移出协作人失败' }))) as {
+      ok: boolean;
+      data?: { participants?: Participant[]; removed?: boolean };
+      error?: string;
+    };
+    if (!json.ok) {
+      showNotice(json.error || '移出协作人失败');
+      return;
+    }
+    const participants = json.data?.participants;
+    if (Array.isArray(participants)) applyParticipants(selectedId, participants);
+    void loadList();
+  };
+
+  // ------------------------------------------------------------------
+  // V1.5 · 批次 5：提示音 / 桌面通知
+  // ------------------------------------------------------------------
+  const toggleSound = () => {
+    setSoundOn((prev) => {
+      const next = !prev;
+      soundOnRef.current = next;
+      try {
+        window.localStorage.setItem('waachat_desk_sound', next ? '1' : '0');
+      } catch {
+        // 隐私模式下写不进去就算了
+      }
+      return next;
+    });
+  };
+
+  const askDesktopNotification = async () => {
+    const perm = await requestDesktopNotificationPermission();
+    setDesktopPerm(perm);
   };
 
   const claimOrTransfer = async (agentId?: number) => {
@@ -480,7 +883,24 @@ function DeskInner() {
 
   // Sneak peek：当前会话里访客正在输入的内容（8 秒内有效）
   const activeTyping = selectedId ? typingByConv[selectedId] : undefined;
-  const peekText = activeTyping && nowTs - activeTyping.at < 8000 ? activeTyping.text : '';
+  const visitorTypingFresh = !!activeTyping && nowTs - activeTyping.at < 8000;
+  const peekText = visitorTypingFresh ? activeTyping!.text : '';
+
+  // V1.5 · 批次 5：其它客服正在输入（过期的条目由事件里的定时器清掉）
+  const otherTypingNames = selectedId ? Object.values(agentTypingByConv[selectedId] ?? {}).map((e) => e.name) : [];
+
+  // V1.5 · 批次 5：可邀请的同事（不含自己 / 负责人 / 已在会话里的协作人）
+  const participants = activeConv?.participants ?? [];
+  const inviteCandidates = activeConv
+    ? agents.filter(
+        (a) =>
+          a.id !== me?.id &&
+          a.id !== activeConv.assignedAgentId &&
+          !participants.some((p) => p.agentId === a.id) &&
+          (!mention?.query || a.displayName.toLowerCase().includes(mention.query.toLowerCase())),
+      )
+    : [];
+  const canManageParticipants = !!me && (activeConv?.assignedAgentId === me.id || me.role === 'owner' || me.role === 'admin');
 
   return (
     <div className="h-screen flex flex-col bg-slate-100 overflow-hidden">
@@ -527,6 +947,32 @@ function DeskInner() {
               <option value="away">🟡 暂离</option>
               <option value="offline">⚫ 离线</option>
             </select>
+          )}
+          {/* V1.5 · 批次 5：提示音 / 桌面通知 */}
+          <button
+            type="button"
+            aria-label="消息提示音"
+            aria-pressed={soundOn}
+            onClick={toggleSound}
+            title={soundOn ? '新访客消息会响提示音（点击关闭）' : '提示音已关闭（点击开启）'}
+            className={`px-2 py-1 rounded-md border ${
+              soundOn
+                ? 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+                : 'bg-slate-800/50 text-slate-500 border-slate-700 hover:bg-slate-700'
+            }`}
+          >
+            {soundOn ? '🔔 提示音：开' : '🔕 提示音：关'}
+          </button>
+          {desktopPerm !== null && desktopPerm !== 'granted' && (
+            <button
+              type="button"
+              aria-label="开启桌面通知"
+              onClick={() => void askDesktopNotification()}
+              title="浏览器授权后，访客消息会在后台弹出桌面通知"
+              className="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200"
+            >
+              开启桌面通知
+            </button>
           )}
           <span className="text-slate-300">{me?.displayName}</span>
           {(me?.role === 'owner' || me?.role === 'admin') && (
@@ -826,8 +1272,8 @@ function DeskInner() {
             </div>
           ) : (
             <>
-              <div className="h-14 bg-white border-b border-slate-200 px-4 flex items-center justify-between shrink-0">
-                <div className="flex items-center gap-2.5 min-w-0">
+              <div className="min-h-14 py-1.5 bg-white border-b border-slate-200 px-4 flex items-center justify-between gap-3 shrink-0">
+                <div className="flex flex-wrap items-center gap-2.5 min-w-0">
                   <span
                     className="text-xs font-semibold text-white px-2 py-0.5 rounded"
                     style={{ backgroundColor: activeConv.siteColor }}
@@ -862,8 +1308,68 @@ function DeskInner() {
                       {activeSite.autoTransferSec > 0 ? ` · ${activeSite.autoTransferSec}s 转接` : ''}
                     </span>
                   )}
+                  {/* V1.5 · 批次 5：协作人 */}
+                  {participants.length > 0 &&
+                    participants.map((p) => {
+                      const canRemove = p.agentId === me?.id || canManageParticipants;
+                      return (
+                        <span
+                          key={p.agentId}
+                          className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200"
+                        >
+                          协作人：{p.displayName}
+                          {canRemove && (
+                            <button
+                              type="button"
+                              aria-label={`移出协作人 ${p.displayName}`}
+                              onClick={() => void removeColleague(p.agentId)}
+                              className="text-blue-400 hover:text-blue-700 leading-none"
+                              title={p.agentId === me?.id ? '退出协作' : '移出协作人'}
+                            >
+                              ×
+                            </button>
+                          )}
+                        </span>
+                      );
+                    })}
                 </div>
-                <div className="flex items-center gap-2 text-xs">
+                <div className="flex items-center gap-2 text-xs shrink-0">
+                  {/* V1.5 · 批次 5：邀请同事（输入框里敲 @ 也会弹出同一个面板） */}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      aria-label="邀请同事"
+                      aria-expanded={inviteOpen}
+                      onClick={() => {
+                        setMention(null);
+                        setInviteOpen((v) => !v);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700"
+                    >
+                      @ 邀请同事
+                    </button>
+                    {inviteOpen && (
+                      <div className="absolute right-0 top-full mt-1 z-30 w-56 max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg divide-y divide-slate-100">
+                        <div className="px-3 py-1.5 text-[11px] text-slate-400">邀请同事一起接待（不改变负责人）</div>
+                        {inviteCandidates.length === 0 && (
+                          <div className="px-3 py-2 text-xs text-slate-400">没有可邀请的同事</div>
+                        )}
+                        {inviteCandidates.map((a) => (
+                          <button
+                            key={a.id}
+                            type="button"
+                            onClick={() => void inviteColleague(a.id)}
+                            className="w-full text-left px-3 py-2 hover:bg-blue-50 text-xs flex items-center justify-between gap-2"
+                          >
+                            <span className="font-medium text-slate-800 truncate">{a.displayName}</span>
+                            <span className="text-[11px] text-slate-400 shrink-0">
+                              {AGENT_STATUS_LABEL[a.status] || a.status}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                   {activeConv.assignedAgentId !== me?.id && (
                     <button
                       onClick={() => void claimOrTransfer()}
@@ -913,8 +1419,14 @@ function DeskInner() {
               <div className="flex-1 overflow-y-auto p-4 space-y-3">
                 {messages.map((m) => {
                   const isAgent = m.senderType === 'agent';
+                  // V1.5 · 批次 5：编辑 / 撤回（只有自己在工作台发的、还没撤回的消息）
+                  const recalled = !!m.recalledAt;
+                  const mine =
+                    isAgent && !!me && m.senderId === String(me.id) && m.source === 'desk' && !recalled;
+                  const canEdit = mine && m.msgType === 'text' && (m.attachments?.length ?? 0) === 0;
+                  const isEditing = editingId === m.id;
                   return (
-                    <div key={m.id} className={`flex flex-col ${isAgent ? 'items-end' : 'items-start'}`}>
+                    <div key={m.id} className={`group flex flex-col ${isAgent ? 'items-end' : 'items-start'}`}>
                       <div className="text-[11px] text-slate-400 mb-1 flex items-center gap-1.5">
                         <span>{m.senderName}</span>
                         <span className="px-1.5 py-0.2 rounded bg-slate-200/70 text-slate-600 text-[10px]">
@@ -926,42 +1438,116 @@ function DeskInner() {
                           </span>
                         )}
                         <span>{m.createdAt.slice(5, 16)}</span>
-                      </div>
-                      <div
-                        className={`max-w-[75%] rounded-2xl px-3.5 py-2.5 text-sm whitespace-pre-wrap break-words ${
-                          m.isInternalNote
-                            ? 'bg-amber-50 border border-amber-200 text-amber-950'
-                            : isAgent
-                              ? 'bg-blue-600 text-white rounded-tr-sm'
-                              : 'bg-white border border-slate-200 text-slate-800 rounded-tl-sm'
-                        }`}
-                      >
-                        {m.content && <div>{m.content}</div>}
-                        {m.attachments?.map((att, idx) => (
-                          <div key={idx} className="mt-1.5">
-                            {att.mime.startsWith('image/') ? (
-                              <a href={withBase(att.url)} target="_blank" rel="noreferrer">
-                                <img src={withBase(att.url)} alt={att.name} className="max-w-[260px] rounded-lg" />
-                              </a>
-                            ) : (
-                              <a href={withBase(att.url)} target="_blank" rel="noreferrer" className="underline text-xs">
-                                📎 {att.name}
-                              </a>
+                        {m.editedAt && !recalled && <span className="text-[10px] text-slate-400">（已编辑）</span>}
+                        {mine && !isEditing && (
+                          <span className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity">
+                            {canEdit && (
+                              <button
+                                type="button"
+                                aria-label="编辑消息"
+                                onClick={() => {
+                                  setEditingId(m.id);
+                                  setEditingText(m.content);
+                                }}
+                                className="px-1 py-0.5 rounded text-[10px] text-slate-500 hover:bg-slate-200/70 hover:text-slate-700"
+                              >
+                                编辑
+                              </button>
                             )}
-                          </div>
-                        ))}
+                            <button
+                              type="button"
+                              aria-label="撤回消息"
+                              onClick={() => void recallMessage(m.id)}
+                              className="px-1 py-0.5 rounded text-[10px] text-slate-500 hover:bg-rose-100 hover:text-rose-700"
+                            >
+                              撤回
+                            </button>
+                          </span>
+                        )}
                       </div>
+                      {recalled ? (
+                        <div className="text-xs italic text-slate-400 px-1 py-1">该消息已撤回</div>
+                      ) : isEditing ? (
+                        <div className="w-full max-w-[75%]">
+                          <textarea
+                            value={editingText}
+                            aria-label="编辑消息内容"
+                            onChange={(e) => setEditingText(e.target.value)}
+                            rows={3}
+                            autoFocus
+                            className="w-full rounded-xl border border-blue-300 px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-200"
+                          />
+                          <div className="flex justify-end gap-1.5 mt-1">
+                            <button
+                              type="button"
+                              aria-label="取消编辑"
+                              onClick={() => {
+                                setEditingId(null);
+                                setEditingText('');
+                              }}
+                              className="px-2 py-1 rounded-lg border border-slate-200 text-xs text-slate-600 hover:bg-slate-100"
+                            >
+                              取消
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="保存编辑"
+                              onClick={() => void saveEdit(m.id)}
+                              className="px-2 py-1 rounded-lg bg-blue-600 text-white text-xs hover:bg-blue-700"
+                            >
+                              保存
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div
+                          className={`max-w-[75%] rounded-2xl px-3.5 py-2.5 text-sm whitespace-pre-wrap break-words ${
+                            m.isInternalNote
+                              ? 'bg-amber-50 border border-amber-200 text-amber-950'
+                              : isAgent
+                                ? 'bg-blue-600 text-white rounded-tr-sm'
+                                : 'bg-white border border-slate-200 text-slate-800 rounded-tl-sm'
+                          }`}
+                        >
+                          {m.content && <div>{m.content}</div>}
+                          {m.attachments?.map((att, idx) => (
+                            <div key={idx} className="mt-1.5">
+                              {att.mime.startsWith('image/') ? (
+                                <a href={withBase(att.url)} target="_blank" rel="noreferrer">
+                                  <img src={withBase(att.url)} alt={att.name} className="max-w-[260px] rounded-lg" />
+                                </a>
+                              ) : (
+                                <a href={withBase(att.url)} target="_blank" rel="noreferrer" className="underline text-xs">
+                                  📎 {att.name}
+                                </a>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
                 <div ref={msgEndRef} />
               </div>
 
-              {/* Sneak peek：访客正在输入 */}
-              {peekText && (
+              {/* Sneak peek：访客正在输入（8 秒内有效） */}
+              {visitorTypingFresh && (
                 <div className="px-4 py-1.5 bg-amber-50 border-t border-amber-200 text-xs text-amber-900 flex items-center gap-2 shrink-0">
-                  <span className="font-semibold shrink-0">访客正在输入</span>
-                  <span className="truncate">{peekText}</span>
+                  <span className="font-semibold shrink-0">访客正在输入…</span>
+                  {peekText && <span className="truncate">{peekText}</span>}
+                </div>
+              )}
+
+              {/* V1.5 · 批次 5：其它客服正在输入 */}
+              {otherTypingNames.length > 0 && (
+                <div className="px-4 py-1 bg-blue-50 border-t border-blue-100 text-xs text-blue-700 shrink-0">
+                  {otherTypingNames.map((name, i) => (
+                    <span key={`${name}-${i}`}>
+                      {i > 0 ? '，' : ''}
+                      {name} 正在输入…
+                    </span>
+                  ))}
                 </div>
               )}
 
@@ -995,7 +1581,11 @@ function DeskInner() {
                       回复访客
                     </button>
                     <button
-                      onClick={() => setIsInternalNote(true)}
+                      onClick={() => {
+                        setIsInternalNote(true);
+                        // 内部备注访客看不到，别再报「正在输入」
+                        stopTyping();
+                      }}
                       className={`px-2.5 py-1 rounded-md font-medium ${
                         isInternalNote ? 'bg-amber-100 text-amber-800' : 'text-slate-500 hover:bg-slate-100'
                       }`}
@@ -1020,12 +1610,31 @@ function DeskInner() {
                     >
                       {uploading ? '上传中…' : '📎 图片/文件'}
                     </button>
+                    {/* V1.5 · 批次 5：表情面板（点按钮不抢焦点、不触发表单提交） */}
+                    <div className="relative">
+                      <button
+                        type="button"
+                        aria-label="表情"
+                        aria-expanded={emojiOpen}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => setEmojiOpen((v) => !v)}
+                        className="px-2 py-1 rounded-md text-slate-500 hover:bg-slate-100"
+                      >
+                        😊 表情
+                      </button>
+                      {emojiOpen && (
+                        <div className="absolute bottom-full left-0 mb-2 z-30" onMouseDown={(e) => e.preventDefault()}>
+                          <EmojiPicker onPick={insertEmoji} />
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  <span className="text-[11px] text-slate-400">输入 / 呼出快捷话术 · Ctrl+V 粘贴截图</span>
+                  <span className="text-[11px] text-slate-400">输入 / 呼出快捷话术 · @ 邀请同事 · Ctrl+V 粘贴截图</span>
                 </div>
 
                 <div className="flex gap-2 items-end">
                   <textarea
+                    ref={textareaRef}
                     rows={3}
                     className={`flex-1 resize-none rounded-xl border px-3 py-2 text-sm focus:outline-none focus:ring-2 ${
                       isInternalNote
@@ -1034,7 +1643,21 @@ function DeskInner() {
                     }`}
                     placeholder={isInternalNote ? '写一条仅客服可见的内部备注…' : '输入回复内容，Enter 发送…'}
                     value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setDraft(v);
+                      notifyTyping(v);
+                      // V1.5 · 批次 5：行首或空白后的 `@` 唤起「邀请同事」面板
+                      const caret = e.target.selectionStart ?? v.length;
+                      const mm = /(?:^|\s)@([^\s@]*)$/.exec(v.slice(0, caret));
+                      if (mm) {
+                        setMention({ start: caret - mm[1].length - 1, query: mm[1] });
+                        setInviteOpen(true);
+                      } else if (mention) {
+                        setMention(null);
+                        setInviteOpen(false);
+                      }
+                    }}
                     onPaste={(e) => {
                       const item = Array.from(e.clipboardData.items).find((i) => i.type.startsWith('image/'));
                       const f = item?.getAsFile();
@@ -1044,6 +1667,12 @@ function DeskInner() {
                       }
                     }}
                     onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        setEmojiOpen(false);
+                        setInviteOpen(false);
+                        setMention(null);
+                        return;
+                      }
                       if (e.key === 'Enter' && !e.shiftKey) {
                         e.preventDefault();
                         void sendMessage(draft);

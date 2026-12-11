@@ -1,5 +1,6 @@
 import { randomHex } from '../crypto';
 import { execute, query, queryOne } from '../db';
+import { listParticipantsByConversations, type ParticipantRecord } from './participants';
 
 export type MessageSource = 'web' | 'desk' | 'dingtalk' | 'wecom' | 'telegram' | 'feishu' | 'slack';
 
@@ -36,6 +37,9 @@ export interface MessageRecord {
   content: string;
   attachments: AttachmentItem[];
   source: MessageSource;
+  /** V1.5 · 批次 5：编辑 / 撤回时间（NULL = 未改过） */
+  editedAt: string | null;
+  recalledAt: string | null;
   createdAt: string;
 }
 
@@ -77,6 +81,8 @@ export interface ConversationSummary {
   csatScore: number | null;
   csatComment: string;
   tags: TagRecord[];
+  /** V1.5 · 批次 5：协作人（@进来的同事，不含负责人） */
+  participants: ParticipantRecord[];
   createdAt: string;
 }
 
@@ -307,8 +313,11 @@ export async function queryConversations(opts: {
     }
   }
   if (opts.assignedMode === 'mine' && opts.agentId) {
-    where.push('c.assigned_agent_id = ?');
-    params.push(opts.agentId);
+    // V1.5 · 批次 5：「与我相关」= 我负责的 + 我被 @ 进来协作的
+    where.push(
+      '(c.assigned_agent_id = ? OR EXISTS (SELECT 1 FROM lc_conversation_participants p WHERE p.conversation_id = c.id AND p.agent_id = ?))',
+    );
+    params.push(opts.agentId, opts.agentId);
   } else if (opts.assignedMode === 'unassigned') {
     where.push('c.assigned_agent_id IS NULL');
   }
@@ -370,6 +379,7 @@ export async function queryConversations(opts: {
     arr.push({ id: t.id, name: t.name, color: t.color });
     tagsByConv.set(t.conversation_id, arr);
   }
+  const participantsByConv = await listParticipantsByConversations(ids);
 
   return rows.map((r) => {
     const wc = parseJson<{ primaryColor?: string }>(r.widget_config_json, {});
@@ -395,32 +405,42 @@ export async function queryConversations(opts: {
       csatScore: r.csat_score,
       csatComment: r.csat_comment,
       tags: tagsByConv.get(r.id) ?? [],
+      participants: participantsByConv.get(r.id) ?? [],
       createdAt: r.created_at,
     };
   });
 }
 
 export async function listMessages(conversationId: number, includeInternal = false): Promise<MessageRecord[]> {
-  const rows = await query<{
-    id: number;
-    conversation_id: number;
-    sender_type: 'visitor' | 'agent' | 'system';
-    sender_id: string;
-    sender_name: string;
-    is_internal_note: number;
-    msg_type: 'text' | 'image' | 'file' | 'system';
-    content: string;
-    attachments_json: unknown;
-    source: MessageSource;
-    created_at: string;
-  }>(
+  const rows = await query<MessageRow>(
     `SELECT * FROM lc_messages
      WHERE conversation_id = ? ${includeInternal ? '' : 'AND is_internal_note = 0'}
      ORDER BY id ASC
      LIMIT 500`,
     [conversationId],
   );
-  return rows.map((r) => ({
+  return rows.map(mapMessageRow);
+}
+
+type MessageRow = {
+  id: number;
+  conversation_id: number;
+  sender_type: 'visitor' | 'agent' | 'system';
+  sender_id: string;
+  sender_name: string;
+  is_internal_note: number;
+  msg_type: 'text' | 'image' | 'file' | 'system';
+  content: string;
+  attachments_json: unknown;
+  source: MessageSource;
+  edited_at: string | null;
+  recalled_at: string | null;
+  created_at: string;
+};
+
+function mapMessageRow(r: MessageRow): MessageRecord {
+  const recalled = Boolean(r.recalled_at);
+  return {
     id: r.id,
     conversationId: r.conversation_id,
     senderType: r.sender_type,
@@ -428,11 +448,81 @@ export async function listMessages(conversationId: number, includeInternal = fal
     senderName: r.sender_name,
     isInternalNote: Boolean(r.is_internal_note),
     msgType: r.msg_type,
-    content: r.content,
-    attachments: parseJson<AttachmentItem[]>(r.attachments_json, []),
+    // 已撤回的消息不下发原文与附件（库里仍然保留，便于审计）
+    content: recalled ? '' : r.content,
+    attachments: recalled ? [] : parseJson<AttachmentItem[]>(r.attachments_json, []),
     source: r.source,
+    editedAt: r.edited_at ?? null,
+    recalledAt: r.recalled_at ?? null,
     createdAt: r.created_at,
-  }));
+  };
+}
+
+/** V1.5 · 批次 5：按 id 取单条消息（编辑 / 撤回鉴权用） */
+export async function getMessageById(messageId: number): Promise<MessageRecord | null> {
+  const row = await queryOne<MessageRow>('SELECT * FROM lc_messages WHERE id = ? LIMIT 1', [messageId]);
+  return row ? mapMessageRow(row) : null;
+}
+
+/**
+ * V1.5 · 批次 5：消息距今多少秒。
+ * ⚠️ 用数据库时钟算（MySQL 是 +08 的「记录时钟」，Node 侧是 UTC），不要用 JS 的 Date 去减。
+ */
+export async function getMessageAgeSeconds(messageId: number): Promise<number | null> {
+  const row = await queryOne<{ age: number | string | null }>(
+    'SELECT TIMESTAMPDIFF(SECOND, created_at, NOW()) AS age FROM lc_messages WHERE id = ? LIMIT 1',
+    [messageId],
+  );
+  if (!row) return null;
+  return Number(row.age ?? 0);
+}
+
+/**
+ * V1.5 · 批次 5：按「最后一条对访客可见的消息」重算会话预览。
+ * 编辑 / 撤回后调用；返回新的预览文本。
+ */
+export async function refreshConversationPreview(conversationId: number): Promise<string> {
+  const row = await queryOne<{
+    content: string;
+    msg_type: 'text' | 'image' | 'file' | 'system';
+    recalled_at: string | null;
+  }>(
+    `SELECT content, msg_type, recalled_at FROM lc_messages
+      WHERE conversation_id = ? AND is_internal_note = 0
+      ORDER BY id DESC LIMIT 1`,
+    [conversationId],
+  );
+  let preview = '';
+  if (row) {
+    preview = row.recalled_at
+      ? '消息已撤回'
+      : (row.content || (row.msg_type === 'image' ? '[图片]' : '[文件]')).replace(/\s+/g, ' ').slice(0, 200);
+  }
+  await execute('UPDATE lc_conversations SET last_message_preview = ? WHERE id = ?', [preview, conversationId]);
+  return preview;
+}
+
+/** V1.5 · 批次 5：编辑消息正文（调用方负责鉴权与时间窗校验） */
+export async function editMessageContent(messageId: number, content: string): Promise<MessageRecord> {
+  await execute('UPDATE lc_messages SET content = ?, edited_at = NOW() WHERE id = ? AND recalled_at IS NULL', [
+    content,
+    messageId,
+  ]);
+  const updated = await getMessageById(messageId);
+  if (!updated) throw new Error('消息不存在');
+  return updated;
+}
+
+/**
+ * V1.5 · 批次 5：撤回消息。
+ * 正文与附件**保留在库里**（审计可查），只是打上 `recalled_at`，
+ * 前端统一渲染成「该消息已撤回」，不再下发原文。
+ */
+export async function recallMessageById(messageId: number): Promise<MessageRecord> {
+  await execute('UPDATE lc_messages SET recalled_at = NOW() WHERE id = ? AND recalled_at IS NULL', [messageId]);
+  const updated = await getMessageById(messageId);
+  if (!updated) throw new Error('消息不存在');
+  return updated;
 }
 
 export async function addMessage(input: {
@@ -506,36 +596,12 @@ export async function addMessage(input: {
     }
   }
 
-  const row = await queryOne<{
-    id: number;
-    conversation_id: number;
-    sender_type: 'visitor' | 'agent' | 'system';
-    sender_id: string;
-    sender_name: string;
-    is_internal_note: number;
-    msg_type: 'text' | 'image' | 'file' | 'system';
-    content: string;
-    attachments_json: unknown;
-    source: MessageSource;
-    created_at: string;
-  }>('SELECT * FROM lc_messages WHERE id = ? LIMIT 1', [res.insertId]);
+  const row = await queryOne<MessageRow>('SELECT * FROM lc_messages WHERE id = ? LIMIT 1', [res.insertId]);
 
   if (!row) throw new Error('消息保存失败');
   return {
     duplicate: false,
-    message: {
-      id: row.id,
-      conversationId: row.conversation_id,
-      senderType: row.sender_type,
-      senderId: row.sender_id,
-      senderName: row.sender_name,
-      isInternalNote: Boolean(row.is_internal_note),
-      msgType: row.msg_type,
-      content: row.content,
-      attachments: parseJson<AttachmentItem[]>(row.attachments_json, []),
-      source: row.source,
-      createdAt: row.created_at,
-    },
+    message: mapMessageRow(row),
   };
 }
 

@@ -7,6 +7,7 @@ import {
   getConversationById,
   type AttachmentItem,
 } from '@/lib/repos/conversations';
+import { isParticipant } from '@/lib/repos/participants';
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
@@ -26,7 +27,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if (!content && attachments.length === 0) return fail('消息内容不能为空');
 
     if (!conv.assignedAgentId && !isInternalNote) {
-      await claimConversation(id, me.id);
+      // V1.5 · 批次 5：被 @ 进来的协作人可以直接回复，但**不能抢走负责人**（否则报表归属会被改掉）
+      const collaborator = await isParticipant(id, me.id);
+      if (!collaborator) await claimConversation(id, me.id);
     }
 
     const { message } = await addMessage({

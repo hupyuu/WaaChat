@@ -4,27 +4,13 @@ import { publishChatEvent, publishDeskEvent } from '@/lib/realtime';
 import { getQueueInfo, triggerRoutingSweep } from '@/lib/repos/routing';
 import {
   addMessage,
-  getConversationById,
-  getVisitorById,
   listMessages,
   type AttachmentItem,
 } from '@/lib/repos/conversations';
+import { authorizeVisitor } from '@/lib/visitor-auth';
 
 export async function OPTIONS(req: Request) {
   return new Response(null, { status: 204, headers: corsHeaders(req.headers.get('origin')) });
-}
-
-async function authorizeVisitor(req: Request, conversationId: number) {
-  const conv = await getConversationById(conversationId);
-  if (!conv) throw new Error('会话不存在');
-  const visitor = await getVisitorById(conv.visitorId);
-  if (!visitor) throw new Error('访客不存在');
-  const token =
-    req.headers.get('x-visitor-token') || new URL(req.url).searchParams.get('visitorToken') || '';
-  if (!token || token !== visitor.visitorToken) {
-    throw new Error('UNAUTHORIZED');
-  }
-  return { conv, visitor };
 }
 
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
