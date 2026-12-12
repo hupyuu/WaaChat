@@ -450,7 +450,7 @@ export async function claimForAgent(conversationId: number, agentId: number): Pr
     `UPDATE lc_conversations
         SET assigned_agent_id = ?, assigned_at = NOW(),
             status = CASE WHEN status IN ('queued','offline') THEN 'active' ELSE status END
-      WHERE id = ? AND status IN ('queued','active')
+      WHERE id = ? AND status IN ('queued','active','offline')
         AND (assigned_agent_id IS NULL OR assigned_agent_id = ?)`,
     [agentId, conversationId, conv.assigned_agent_id ?? -1],
   );

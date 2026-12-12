@@ -587,6 +587,485 @@ function HistorySearchPanel({ sites, onClose, onOpenConversation }: HistorySearc
   );
 }
 
+// ------------------------------------------------------------------
+// V1.5 · 批次 7：工单（离线留言 → 工单 → 跟进）
+// ------------------------------------------------------------------
+
+type TicketStatus = 'open' | 'processing' | 'resolved' | 'closed';
+type TicketPriority = 'low' | 'normal' | 'high';
+
+interface TicketItem {
+  id: number;
+  ticketNo: string;
+  conversationId: number;
+  conversationTicketNo: string;
+  conversationStatus: ConvStatus;
+  siteId: number;
+  siteKey: string;
+  siteName: string;
+  visitorId: number | null;
+  visitorName: string;
+  subject: string;
+  content: string;
+  contactName: string;
+  contactEmail: string;
+  contactPhone: string;
+  status: TicketStatus;
+  priority: TicketPriority;
+  source: 'offline' | 'desk' | 'channel';
+  assignedAgentId: number | null;
+  assignedAgentName: string | null;
+  createdAt: string;
+  updatedAt: string;
+  resolvedAt: string | null;
+  lastReplyAt: string | null;
+  ageMinutes: number;
+}
+
+interface TicketNote {
+  id: number;
+  ticketId: number;
+  agentId: number | null;
+  agentName: string;
+  content: string;
+  createdAt: string;
+}
+
+const TICKET_STATUS_LABEL: Record<TicketStatus, string> = {
+  open: '待处理',
+  processing: '处理中',
+  resolved: '已解决',
+  closed: '已关闭',
+};
+
+const TICKET_PRIORITY_LABEL: Record<TicketPriority, string> = {
+  low: '低',
+  normal: '普通',
+  high: '高',
+};
+
+const TICKET_SOURCE_LABEL: Record<string, string> = {
+  offline: '离线留言',
+  desk: '工作台',
+  channel: '渠道',
+};
+
+function ticketAgeText(minutes: number): string {
+  if (!minutes || minutes < 1) return '刚刚';
+  if (minutes < 60) return `${minutes} 分钟`;
+  const h = Math.floor(minutes / 60);
+  if (h < 24) return `${h} 小时`;
+  return `${Math.floor(h / 24)} 天`;
+}
+
+interface TicketsPanelProps {
+  sites: SiteOption[];
+  agents: AgentOption[];
+  onClose: () => void;
+  onOpenConversation: (conversationId: number) => void;
+  /** 打开面板时默认选中的工单 id（刚「转工单」出来的那张） */
+  initialTicketId?: number | null;
+}
+
+function TicketsPanel({ sites, agents, onClose, onOpenConversation, initialTicketId }: TicketsPanelProps) {
+  const [siteId, setSiteId] = useState('');
+  const [status, setStatus] = useState<string>('all');
+  const [assigned, setAssigned] = useState<string>('all');
+  const [tickets, setTickets] = useState<TicketItem[]>([]);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const [selectedId, setSelectedId] = useState<number | null>(initialTicketId ?? null);
+  const [detail, setDetail] = useState<TicketItem | null>(null);
+  const [notes, setNotes] = useState<TicketNote[]>([]);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState('');
+  const [noteText, setNoteText] = useState('');
+  const [noteSaving, setNoteSaving] = useState(false);
+  const [patching, setPatching] = useState(false);
+  const [notice, setNotice] = useState('');
+
+  useDialogBehavior(true, onClose);
+
+  const loadList = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const qs = new URLSearchParams();
+      if (siteId) qs.set('siteId', siteId);
+      qs.set('status', status);
+      qs.set('assigned', assigned);
+      qs.set('limit', '50');
+      const res = await fetch(withBase(`/api/desk/tickets?${qs.toString()}`));
+      const json = (await res.json()) as {
+        ok: boolean;
+        data?: { tickets: TicketItem[]; counts: Record<string, number> };
+        error?: string;
+      };
+      if (!res.ok || !json.ok || !json.data) {
+        setError(json.error || '加载工单失败');
+        setTickets([]);
+        return;
+      }
+      setTickets(json.data.tickets);
+      setCounts(json.data.counts || {});
+    } catch {
+      setError('加载工单失败');
+    } finally {
+      setLoading(false);
+    }
+  }, [siteId, status, assigned]);
+
+  useEffect(() => {
+    void loadList();
+  }, [loadList]);
+
+  const loadDetail = useCallback(async (id: number) => {
+    setDetailLoading(true);
+    setDetailError('');
+    try {
+      const res = await fetch(withBase(`/api/desk/tickets/${id}`));
+      const json = (await res.json()) as {
+        ok: boolean;
+        data?: { ticket: TicketItem; notes: TicketNote[] };
+        error?: string;
+      };
+      if (!res.ok || !json.ok || !json.data) {
+        setDetailError(json.error || '加载工单详情失败');
+        setDetail(null);
+        setNotes([]);
+        return;
+      }
+      setDetail(json.data.ticket);
+      setNotes(json.data.notes || []);
+    } catch {
+      setDetailError('加载工单详情失败');
+    } finally {
+      setDetailLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selectedId) void loadDetail(selectedId);
+  }, [selectedId, loadDetail]);
+
+  const patch = async (body: Record<string, unknown>) => {
+    if (!detail || patching) return;
+    setPatching(true);
+    setNotice('');
+    try {
+      const res = await fetch(withBase(`/api/desk/tickets/${detail.id}`), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const json = (await res.json()) as { ok: boolean; data?: { ticket: TicketItem }; error?: string };
+      if (!res.ok || !json.ok || !json.data) {
+        setDetailError(json.error || '更新工单失败');
+        return;
+      }
+      setDetail(json.data.ticket);
+      setDetailError('');
+      setNotice('已保存');
+      void loadList();
+    } catch {
+      setDetailError('更新工单失败');
+    } finally {
+      setPatching(false);
+    }
+  };
+
+  const addNote = async () => {
+    if (!detail || noteSaving) return;
+    const content = noteText.trim();
+    if (!content) return;
+    setNoteSaving(true);
+    try {
+      const res = await fetch(withBase(`/api/desk/tickets/${detail.id}/notes`), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content }),
+      });
+      const json = (await res.json()) as { ok: boolean; data?: { notes: TicketNote[] }; error?: string };
+      if (!res.ok || !json.ok || !json.data) {
+        setDetailError(json.error || '备注写入失败');
+        return;
+      }
+      setNotes(json.data.notes || []);
+      setNoteText('');
+      setDetailError('');
+    } catch {
+      setDetailError('备注写入失败');
+    } finally {
+      setNoteSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="工单">
+      <div className="fixed inset-0 bg-slate-900/40" onClick={onClose} />
+      <div className="relative ml-auto z-10 w-full max-w-4xl bg-white h-full shadow-2xl flex flex-col">
+        <div className="px-5 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
+          <div className="font-semibold text-sm text-slate-900">工单（离线留言）</div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="关闭工单面板"
+            className="text-slate-400 hover:text-slate-700 text-lg leading-none"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="px-5 py-2.5 border-b border-slate-200 flex flex-wrap items-center gap-2 text-xs shrink-0">
+          <select
+            value={siteId}
+            onChange={(e) => setSiteId(e.target.value)}
+            className="border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
+            aria-label="工单站点筛选"
+          >
+            <option value="">全部站点</option>
+            {sites.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+          <select
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+            className="border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
+            aria-label="工单状态筛选"
+          >
+            <option value="all">全部状态</option>
+            {(['open', 'processing', 'resolved', 'closed'] as const).map((s) => (
+              <option key={s} value={s}>
+                {TICKET_STATUS_LABEL[s]}
+              </option>
+            ))}
+          </select>
+          <select
+            value={assigned}
+            onChange={(e) => setAssigned(e.target.value)}
+            className="border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
+            aria-label="工单归属筛选"
+          >
+            <option value="all">全部</option>
+            <option value="mine">我负责的</option>
+            <option value="unassigned">未指派</option>
+          </select>
+          <div className="flex items-center gap-1.5 text-[11px] text-slate-500 ml-auto">
+            <span data-testid="ticket-count-all">全部 {counts.all ?? 0}</span>
+            <span>·</span>
+            <span data-testid="ticket-count-open">待处理 {counts.open ?? 0}</span>
+            <span>·</span>
+            <span>处理中 {counts.processing ?? 0}</span>
+            <button
+              type="button"
+              onClick={() => void loadList()}
+              className="ml-2 px-2 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600"
+            >
+              刷新
+            </button>
+          </div>
+        </div>
+
+        {error && <div className="px-5 py-2 text-xs text-red-600 bg-red-50 border-b border-red-100">{error}</div>}
+
+        <div className="flex-1 flex min-h-0">
+          <div className="w-80 border-r border-slate-200 overflow-y-auto shrink-0 divide-y divide-slate-100">
+            {loading && <div className="p-4 text-xs text-slate-400">加载中…</div>}
+            {!loading && tickets.length === 0 && (
+              <div className="p-6 text-xs text-slate-400 text-center">暂无工单</div>
+            )}
+            {tickets.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSelectedId(t.id)}
+                className={`w-full text-left px-3.5 py-2.5 hover:bg-slate-50 ${
+                  selectedId === t.id ? 'bg-blue-50/60' : ''
+                }`}
+                data-testid={`ticket-row-${t.ticketNo}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-mono text-slate-500">#{t.ticketNo}</span>
+                  <span
+                    className={`text-[11px] px-1.5 py-0.5 rounded ${
+                      t.status === 'open'
+                        ? 'bg-amber-100 text-amber-800'
+                        : t.status === 'processing'
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    {TICKET_STATUS_LABEL[t.status]}
+                  </span>
+                </div>
+                <div className="text-xs text-slate-800 truncate mt-1">{t.subject || t.content}</div>
+                <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-1.5">
+                  <span className="truncate">{t.siteName}</span>
+                  <span>·</span>
+                  <span className="truncate">{t.assignedAgentName || '未指派'}</span>
+                  <span>·</span>
+                  <span className="shrink-0">{ticketAgeText(t.ageMinutes)}</span>
+                </div>
+              </button>
+            ))}
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-5 min-w-0">
+            {!selectedId && <div className="text-xs text-slate-400">从左侧选择一个工单查看详情</div>}
+            {selectedId && detailLoading && <div className="text-xs text-slate-400">加载中…</div>}
+            {selectedId && detailError && <div className="text-xs text-red-600 mb-3">{detailError}</div>}
+            {detail && (
+              <div className="space-y-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-mono text-slate-500">#{detail.ticketNo}</span>
+                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                      {TICKET_SOURCE_LABEL[detail.source] || detail.source}
+                    </span>
+                    {notice && <span className="text-[11px] text-emerald-600">{notice}</span>}
+                  </div>
+                  <div className="text-sm font-semibold text-slate-900 mt-1">{detail.subject}</div>
+                  <div className="text-[11px] text-slate-400 mt-1">
+                    创建于 {detail.createdAt} · 站点 {detail.siteName}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-800 whitespace-pre-wrap break-words">
+                  {detail.content}
+                </div>
+
+                <div className="text-xs text-slate-600 space-y-1">
+                  <div>
+                    联系人：{detail.contactName || detail.visitorName || '—'}
+                    {detail.contactPhone ? ` · ${detail.contactPhone}` : ''}
+                    {detail.contactEmail ? ` · ${detail.contactEmail}` : ''}
+                  </div>
+                  <div>
+                    关联会话：
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenConversation(detail.conversationId);
+                      }}
+                      className="text-blue-600 hover:underline ml-1"
+                      data-testid="ticket-open-conversation"
+                    >
+                      #{detail.conversationTicketNo}
+                    </button>
+                  </div>
+                  {detail.lastReplyAt && <div>最后回复：{detail.lastReplyAt}</div>}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                  <div>
+                    <label className="block text-[11px] text-slate-500 mb-1">状态</label>
+                    <select
+                      value={detail.status}
+                      disabled={patching}
+                      onChange={(e) => void patch({ status: e.target.value })}
+                      className="w-full border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
+                      aria-label="工单状态"
+                      data-testid="ticket-status-select"
+                    >
+                      {(['open', 'processing', 'resolved', 'closed'] as const).map((s) => (
+                        <option key={s} value={s}>
+                          {TICKET_STATUS_LABEL[s]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-500 mb-1">优先级</label>
+                    <select
+                      value={detail.priority}
+                      disabled={patching}
+                      onChange={(e) => void patch({ priority: e.target.value })}
+                      className="w-full border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
+                      aria-label="工单优先级"
+                      data-testid="ticket-priority-select"
+                    >
+                      {(['low', 'normal', 'high'] as const).map((p) => (
+                        <option key={p} value={p}>
+                          {TICKET_PRIORITY_LABEL[p]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-500 mb-1">负责人</label>
+                    <select
+                      value={detail.assignedAgentId ?? ''}
+                      disabled={patching}
+                      onChange={(e) =>
+                        void patch({ assignedAgentId: e.target.value ? Number(e.target.value) : null })
+                      }
+                      className="w-full border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
+                      aria-label="工单负责人"
+                      data-testid="ticket-assignee-select"
+                    >
+                      <option value="">未指派</option>
+                      {agents.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.displayName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-xs font-medium text-slate-700 mb-2">跟进备注（仅内部可见）</div>
+                  <div className="space-y-2">
+                    {notes.length === 0 && <div className="text-[11px] text-slate-400">还没有备注</div>}
+                    {notes.map((n) => (
+                      <div key={n.id} className="rounded-lg border border-slate-200 px-3 py-2 text-xs">
+                        <div className="text-[11px] text-slate-400 mb-1">
+                          {n.agentName || '客服'} · {n.createdAt}
+                        </div>
+                        <div className="text-slate-800 whitespace-pre-wrap break-words">{n.content}</div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-2 flex gap-2">
+                    <input
+                      value={noteText}
+                      onChange={(e) => setNoteText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          void addNote();
+                        }
+                      }}
+                      placeholder="添加备注，回车提交"
+                      className="flex-1 border border-slate-200 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      data-testid="ticket-note-input"
+                    />
+                    <button
+                      type="button"
+                      disabled={noteSaving || !noteText.trim()}
+                      onClick={() => void addNote()}
+                      className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs disabled:opacity-50"
+                      data-testid="ticket-note-submit"
+                    >
+                      添加
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface VisitorProfileDrawerProps {
   visitorId: number;
   onClose: () => void;
@@ -1192,6 +1671,40 @@ function DeskInner() {
   const closeSearch = useCallback(() => setSearchOpen(false), []);
   const closeProfile = useCallback(() => setProfileOpen(false), []);
   const closeExport = useCallback(() => setExportOpen(false), []);
+
+  // ---- V1.5 · 批次 7：工单面板 / 会话转工单 ----
+  const [ticketsOpen, setTicketsOpen] = useState(false);
+  const [ticketsFocusId, setTicketsFocusId] = useState<number | null>(null);
+  const closeTickets = useCallback(() => setTicketsOpen(false), []);
+  /** 把当前会话转成工单（同一会话只会有一张工单，重复调用返回已有那张） */
+  const convertToTicket = useCallback(async () => {
+    if (!activeConv) return;
+    try {
+      const res = await fetch(withBase('/api/desk/tickets'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ conversationId: activeConv.id }),
+      });
+      const json = (await res.json()) as {
+        ok: boolean;
+        data?: { ticket: TicketItem; created: boolean };
+        error?: string;
+      };
+      if (!res.ok || !json.ok || !json.data) {
+        setNotice(json.error || '转工单失败');
+        return;
+      }
+      setNotice(
+        json.data.created
+          ? `已创建工单 #${json.data.ticket.ticketNo}`
+          : `该会话已有工单 #${json.data.ticket.ticketNo}`,
+      );
+      setTicketsFocusId(json.data.ticket.id);
+      setTicketsOpen(true);
+    } catch {
+      setNotice('转工单失败');
+    }
+  }, [activeConv]);
   /** 打开某个会话（复用 `?c=<会话id>` 机制） */
   const openConversation = useCallback(
     (conversationId: number) => {
@@ -2023,16 +2536,29 @@ function DeskInner() {
 
           {leftTab === 'chats' && (
             <>
-          {/* V1.5 · 批次 6：历史搜索入口 */}
-          <div className="px-3 pt-3 shrink-0">
+          {/* V1.5 · 批次 6：历史搜索入口 / 批次 7：工单入口 */}
+          <div className="px-3 pt-3 shrink-0 flex gap-2">
             <button
               type="button"
               aria-label="历史搜索"
               onClick={() => setSearchOpen(true)}
-              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-700 hover:bg-slate-100 flex items-center justify-center gap-1.5"
+              className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-700 hover:bg-slate-100 flex items-center justify-center gap-1.5"
             >
               <span aria-hidden="true">🔍</span>
               历史搜索
+            </button>
+            <button
+              type="button"
+              aria-label="工单"
+              onClick={() => {
+                setTicketsFocusId(null);
+                setTicketsOpen(true);
+              }}
+              className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-700 hover:bg-slate-100 flex items-center justify-center gap-1.5"
+              data-testid="open-tickets"
+            >
+              <span aria-hidden="true">🗂️</span>
+              工单
             </button>
           </div>
           <div className="p-3 border-b border-slate-200 space-y-2">
@@ -2361,6 +2887,16 @@ function DeskInner() {
                     className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700"
                   >
                     导出聊天记录
+                  </button>
+                  {/* V1.5 · 批次 7：会话转工单 */}
+                  <button
+                    type="button"
+                    aria-label="转工单"
+                    onClick={() => void convertToTicket()}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700"
+                    data-testid="convert-to-ticket"
+                  >
+                    转工单
                   </button>
                   {/* V1.5 · 批次 5：邀请同事（输入框里敲 @ 也会弹出同一个面板） */}
                   <div className="relative">
@@ -2848,6 +3384,16 @@ function DeskInner() {
       )}
       {exportOpen && activeConv && (
         <ExportDialog conversationId={activeConv.id} ticketNo={activeConv.ticketNo} onClose={closeExport} />
+      )}
+      {/* V1.5 · 批次 7：工单面板 */}
+      {ticketsOpen && (
+        <TicketsPanel
+          sites={sites}
+          agents={agents}
+          onClose={closeTickets}
+          onOpenConversation={openConversation}
+          initialTicketId={ticketsFocusId}
+        />
       )}
     </div>
   );

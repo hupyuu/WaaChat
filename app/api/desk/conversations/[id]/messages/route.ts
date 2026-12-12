@@ -8,6 +8,7 @@ import {
   type AttachmentItem,
 } from '@/lib/repos/conversations';
 import { isParticipant } from '@/lib/repos/participants';
+import { markTicketReplied } from '@/lib/repos/tickets';
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
@@ -44,6 +45,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     });
 
     if (!isInternalNote) {
+      // V1.5 · 批次 7：客服回复离线留言 → 工单自动转「处理中」并记录最后回复时间
+      void markTicketReplied(id).catch(() => {});
       await publishChatEvent(id, { type: 'message.created', payload: { message } });
       // 访客侧通道：让**折叠状态**下的 widget.js 也能弹出未读角标 / 邀请气泡
       await publishVisitorEvent(conv.visitorId, {

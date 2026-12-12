@@ -37,6 +37,8 @@ interface SiteItem {
   };
   routingMode: 'manual' | 'round_robin' | 'least_busy';
   autoTransferSec: number;
+  /** V1.5 · 批次 7：营业时间配置 */
+  businessHours?: BusinessHoursConfig;
   isActive: boolean;
   channelBindings: Array<{
     channelId: number;
@@ -186,6 +188,183 @@ const PROVIDER_META: Record<
     ],
   },
 };
+
+/** V1.5 · 批次 7：营业时间（与服务端 lib/business-hours 的结构保持一致；这里不 import 以免把 db 打进客户端包） */
+interface BusinessHoursRange {
+  start: string;
+  end: string;
+}
+interface BusinessHoursDay {
+  enabled: boolean;
+  ranges: BusinessHoursRange[];
+}
+interface BusinessHoursConfig {
+  enabled: boolean;
+  timezone: string;
+  days: Record<string, BusinessHoursDay>;
+}
+
+const WEEKDAYS: Array<[string, string]> = [
+  ['mon', '周一'],
+  ['tue', '周二'],
+  ['wed', '周三'],
+  ['thu', '周四'],
+  ['fri', '周五'],
+  ['sat', '周六'],
+  ['sun', '周日'],
+];
+
+function normalizeBusinessHours(raw: BusinessHoursConfig | undefined | null): BusinessHoursConfig {
+  const days: Record<string, BusinessHoursDay> = {};
+  for (const [key] of WEEKDAYS) {
+    const d = raw?.days?.[key];
+    const ranges = Array.isArray(d?.ranges)
+      ? d!.ranges
+          .filter((r) => r && typeof r.start === 'string' && typeof r.end === 'string')
+          .map((r) => ({ start: r.start, end: r.end }))
+      : [];
+    days[key] = { enabled: Boolean(d?.enabled) && ranges.length > 0, ranges };
+  }
+  return {
+    enabled: Boolean(raw?.enabled),
+    timezone: raw?.timezone || 'Asia/Shanghai',
+    days,
+  };
+}
+
+function BusinessHoursEditor({
+  site,
+  notify,
+  onSaved,
+}: {
+  site: SiteItem;
+  notify: (msg: string) => void;
+  onSaved: () => void;
+}) {
+  const [cfg, setCfg] = useState<BusinessHoursConfig>(() => normalizeBusinessHours(site.businessHours));
+  const [saving, setSaving] = useState(false);
+  const raw = JSON.stringify(site.businessHours ?? null);
+  useEffect(() => {
+    setCfg(normalizeBusinessHours(JSON.parse(raw) as BusinessHoursConfig | null));
+  }, [site.id, raw]);
+
+  const setDay = (key: string, patch: Partial<BusinessHoursDay>) => {
+    setCfg((prev) => ({
+      ...prev,
+      days: { ...prev.days, [key]: { ...prev.days[key], ...patch } },
+    }));
+  };
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/admin/sites/${site.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ businessHours: cfg }),
+      });
+      const j = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+      if (!j?.ok) {
+        notify(j?.error || '保存营业时间失败');
+        return;
+      }
+      notify(cfg.enabled ? '营业时间已更新（非营业时间将自动转离线留言）' : '已关闭营业时间限制');
+      onSaved();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="border border-slate-200 rounded-xl p-3 bg-slate-50/60" data-testid={`business-hours-${site.siteKey}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <div className="text-xs font-medium text-slate-700">营业时间（V1.5 离线留言）</div>
+        <label className="flex items-center gap-1.5 text-xs text-slate-600">
+          <input
+            type="checkbox"
+            checked={cfg.enabled}
+            onChange={(e) => setCfg((p) => ({ ...p, enabled: e.target.checked }))}
+            data-testid={`bh-enabled-${site.siteKey}`}
+          />
+          启用营业时间
+        </label>
+      </div>
+      <div className="mb-2">
+        <label className="block text-[11px] text-slate-500 mb-1">时区（IANA，如 Asia/Shanghai）</label>
+        <input
+          className="w-full sm:w-56 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white font-mono"
+          value={cfg.timezone}
+          onChange={(e) => setCfg((p) => ({ ...p, timezone: e.target.value }))}
+          data-testid={`bh-timezone-${site.siteKey}`}
+        />
+      </div>
+      <div className="space-y-1">
+        {WEEKDAYS.map(([key, label]) => {
+          const day = cfg.days[key];
+          const first = day.ranges[0] ?? { start: '09:00', end: '18:00' };
+          return (
+            <div key={key} className="flex items-center gap-2 text-xs">
+              <label className="flex items-center gap-1.5 w-20 shrink-0">
+                <input
+                  type="checkbox"
+                  checked={day.enabled}
+                  onChange={(e) =>
+                    setDay(key, {
+                      enabled: e.target.checked,
+                      ranges: e.target.checked && day.ranges.length === 0 ? [{ start: '09:00', end: '18:00' }] : day.ranges,
+                    })
+                  }
+                  data-testid={`bh-day-${key}-${site.siteKey}`}
+                />
+                <span className="text-slate-700">{label}</span>
+              </label>
+              <input
+                type="time"
+                value={first.start}
+                disabled={!day.enabled}
+                onChange={(e) => {
+                  const rest = day.ranges.slice(1);
+                  setDay(key, { ranges: [{ start: e.target.value, end: first.end }, ...rest] });
+                }}
+                className="border border-slate-200 rounded-lg px-2 py-1 text-xs bg-white disabled:opacity-40"
+                data-testid={`bh-start-${key}-${site.siteKey}`}
+              />
+              <span className="text-slate-400">—</span>
+              <input
+                type="time"
+                value={first.end}
+                disabled={!day.enabled}
+                onChange={(e) => {
+                  const rest = day.ranges.slice(1);
+                  setDay(key, { ranges: [{ start: first.start, end: e.target.value }, ...rest] });
+                }}
+                className="border border-slate-200 rounded-lg px-2 py-1 text-xs bg-white disabled:opacity-40"
+                data-testid={`bh-end-${key}-${site.siteKey}`}
+              />
+              {day.ranges.length > 1 && (
+                <span className="text-[11px] text-slate-400">另有 {day.ranges.length - 1} 个时段（保留不变）</span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div className="flex items-center justify-between gap-2 mt-2">
+        <div className="text-[11px] text-slate-500">
+          启用后，营业时间外的访客消息会自动转成离线留言并生成工单，IM 通道立即收到「【离线留言】」通知。
+        </div>
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => void save()}
+          className="shrink-0 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs disabled:opacity-50"
+          data-testid={`bh-save-${site.siteKey}`}
+        >
+          {saving ? '保存中…' : '保存营业时间'}
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export default function AdminPage() {
   const router = useRouter();
@@ -888,6 +1067,8 @@ export default function AdminPage() {
                         （最多自动流转 3 次），都不可用时退回队列并给访客显示排队位次。
                       </div>
                     </div>
+
+                    <BusinessHoursEditor site={s} notify={notify} onSaved={() => void loadAll()} />
 
                     <div className="bg-slate-900 text-slate-100 rounded-xl p-3 text-[11px] font-mono overflow-x-auto flex items-center justify-between gap-2">
                       <code>{embedSnippet}</code>

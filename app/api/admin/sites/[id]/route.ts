@@ -1,5 +1,6 @@
 import { requireAdmin } from '@/lib/auth';
 import { triggerRoutingSweep } from '@/lib/repos/routing';
+import { validateBusinessHours } from '@/lib/business-hours';
 import { fail, handleApiError, ok, parseIntId } from '@/lib/http';
 import {
   deleteSite,
@@ -36,10 +37,24 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       autoTransferSec?: number;
       isActive?: boolean;
       rotateSecret?: boolean;
+      businessHours?: unknown;
       channelBindings?: SiteChannelBinding[];
     };
+    let businessHours;
+    if (body.businessHours !== undefined) {
+      const checked = validateBusinessHours(body.businessHours);
+      if (!checked.ok) return fail(checked.message, 400);
+      businessHours = checked.value;
+    }
     const site = await updateSite(id, {
-      ...body,
+      name: body.name,
+      allowedOrigins: body.allowedOrigins,
+      contextWebhookUrl: body.contextWebhookUrl,
+      widgetConfig: body.widgetConfig,
+      isActive: body.isActive,
+      rotateSecret: body.rotateSecret,
+      channelBindings: body.channelBindings,
+      businessHours,
       routingMode:
         body.routingMode === 'manual' || body.routingMode === 'round_robin' || body.routingMode === 'least_busy'
           ? body.routingMode

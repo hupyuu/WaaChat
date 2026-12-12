@@ -8,6 +8,7 @@ import {
 } from '@/lib/repos/conversations';
 import { getSiteByKey } from '@/lib/repos/sites';
 import { getQueueInfo } from '@/lib/repos/routing';
+import { describeBusinessHours, getBusinessState } from '@/lib/business-hours';
 
 export async function OPTIONS(req: Request) {
   return new Response(null, { status: 204, headers: corsHeaders(req.headers.get('origin')) });
@@ -81,6 +82,8 @@ export async function POST(req: Request) {
     ]);
     // V1.5 · 批次 3：访客侧排队信息（只读）
     const queue = await getQueueInfo(convRef.id, site.id);
+    // V1.5 · 批次 7：营业时间 / 是否走离线留言流程（数据库时钟）
+    const business = await getBusinessState(site.businessHours);
 
     return ok(
       {
@@ -89,6 +92,8 @@ export async function POST(req: Request) {
           siteKey: site.siteKey,
           name: site.name,
           widgetConfig: site.widgetConfig,
+          businessHours: site.businessHours,
+          business: { ...business, summary: describeBusinessHours(site.businessHours) },
         },
         visitor: {
           id: visitor.id,

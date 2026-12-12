@@ -47,6 +47,16 @@ interface SessionData {
       title: string;
       subtitle: string;
       welcomeMessage: string;
+      /** V1.5 · 批次 7：非营业时间横幅文案 */
+      offlineMessage?: string;
+    };
+    /** V1.5 · 批次 7：营业时间原始配置 + 服务端算好的当前状态 */
+    businessHours?: unknown;
+    business?: {
+      open: boolean;
+      offline: boolean;
+      summary: string;
+      nextOpenAt?: string | null;
     };
   };
   visitor: {
@@ -100,6 +110,11 @@ function ChatInner() {
   /** 自动问候语（由宿主页面 widget.js 的触发器 postMessage 过来，不落库、不算真实消息） */
   const [greeting, setGreeting] = useState<{ agentName: string; message: string } | null>(null);
   const [queue, setQueue] = useState<QueueInfo | null>(null);
+  /** V1.5 · 批次 7：离线留言表单 + 已生成的工单号 */
+  const [offlineOpen, setOfflineOpen] = useState(false);
+  const [offlineSubmitting, setOfflineSubmitting] = useState(false);
+  const [offlineForm, setOfflineForm] = useState({ name: '', email: '', phone: '', content: '' });
+  const [offlineTicketNo, setOfflineTicketNo] = useState<string | null>(null);
 
   const listRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -370,11 +385,18 @@ function ChatInner() {
       });
       const json = (await res.json()) as {
         ok: boolean;
-        data?: { message: ChatMessage; queue?: QueueInfo | null };
+        data?: {
+          message: ChatMessage;
+          queue?: QueueInfo | null;
+          /** V1.5 · 批次 7：离线留言被捕获成工单 */
+          offline?: boolean;
+          ticket?: { ticketNo: string } | null;
+        };
         error?: string;
       };
       if (!json.ok) throw new Error(json.error || '发送失败');
       if (json.data && 'queue' in json.data) setQueue(json.data.queue ?? null);
+      if (json.data?.ticket?.ticketNo) setOfflineTicketNo(json.data.ticket.ticketNo);
       if (json.data?.message) {
         setMessages((prev) => (prev.some((x) => x.id === json.data!.message.id) ? prev : [...prev, json.data!.message]));
         scrollToBottom();
@@ -385,6 +407,62 @@ function ChatInner() {
       setError(e instanceof Error ? e.message : '发送失败');
     } finally {
       setSending(false);
+    }
+  };
+
+  /**
+   * V1.5 · 批次 7：提交离线留言表单（留言内容 + 联系方式）
+   * 服务端会把留言落成一条访客消息、把会话转成 offline 并生成工单，
+   * 同时推一条带工单号的系统回执（走 SSE，无需这里手动插消息）。
+   */
+  const submitOffline = async () => {
+    if (!session || offlineSubmitting) return;
+    const content = offlineForm.content.trim();
+    if (!content) {
+      setError('请填写留言内容');
+      return;
+    }
+    if (!offlineForm.email.trim() && !offlineForm.phone.trim()) {
+      setError('请填写手机号或邮箱，方便我们联系您');
+      return;
+    }
+    setOfflineSubmitting(true);
+    setError('');
+    try {
+      const res = await fetch('/api/chat/offline', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Visitor-Token': session.visitor.visitorToken,
+        },
+        body: JSON.stringify({
+          siteKey: session.site.siteKey,
+          visitorToken: session.visitor.visitorToken,
+          pageUrl,
+          name: offlineForm.name.trim(),
+          email: offlineForm.email.trim(),
+          phone: offlineForm.phone.trim(),
+          content,
+        }),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        data?: { message?: ChatMessage; ticket?: { ticketNo: string } | null };
+        error?: string;
+      } | null;
+      if (!json?.ok) throw new Error(json?.error || '留言提交失败');
+      const m = json.data?.message;
+      if (m) {
+        setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
+        scrollToBottom();
+      }
+      if (json.data?.ticket?.ticketNo) setOfflineTicketNo(json.data.ticket.ticketNo);
+      setOfflineForm({ name: '', email: '', phone: '', content: '' });
+      setOfflineOpen(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '留言提交失败');
+    } finally {
+      setOfflineSubmitting(false);
     }
   };
 
@@ -533,6 +611,37 @@ function ChatInner() {
         </div>
       )}
 
+      {/* V1.5 · 批次 7：非营业时间横幅（文案来自站点 widgetConfig.offlineMessage） */}
+      {session?.site.business?.offline && (
+        <div
+          className="px-4 py-2.5 bg-slate-100 border-b border-slate-200 text-xs text-slate-700 shrink-0"
+          data-testid="offline-banner"
+        >
+          <div className="flex items-start gap-2">
+            <span className="inline-block w-2 h-2 rounded-full bg-slate-400 mt-1 shrink-0" />
+            <div className="flex-1">
+              <div>
+                {session.site.widgetConfig.offlineMessage ||
+                  '当前非工作时间，请留下您的问题与联系方式，我们会尽快回复。'}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                营业时间：{session.site.business.summary}
+                {session.site.business.nextOpenAt ? ` · 下次在线：${session.site.business.nextOpenAt}` : ''}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setOfflineOpen(true)}
+              className="shrink-0 px-2.5 py-1 rounded-md text-white text-[11px]"
+              style={{ backgroundColor: primary }}
+              data-testid="open-offline-form"
+            >
+              留言
+            </button>
+          </div>
+        </div>
+      )}
+
       <div ref={listRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50">
         {session?.site.widgetConfig.welcomeMessage && (
           <div className="flex justify-start">
@@ -550,6 +659,15 @@ function ChatInner() {
             <div className="max-w-[82%] rounded-2xl rounded-tl-sm bg-white border border-slate-200 px-3.5 py-2.5 text-sm text-slate-800 shadow-xs whitespace-pre-wrap break-words">
               {greeting.message}
             </div>
+          </div>
+        )}
+
+        {offlineTicketNo && (
+          <div
+            className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900"
+            data-testid="offline-ticket"
+          >
+            留言已收到，工单号 <b>#{offlineTicketNo}</b>。我们会在上班后尽快联系您。
           </div>
         )}
 
@@ -715,6 +833,80 @@ function ChatInner() {
           </button>
         </div>
       </div>
+
+      {/* V1.5 · 批次 7：离线留言表单弹窗 */}
+      {offlineOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="离线留言"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
+            <div className="text-sm font-semibold text-slate-800">给我们留言</div>
+            <div className="text-xs text-slate-500 mt-1">
+              当前不在营业时间，留下问题与联系方式，客服上线后会第一时间联系您。
+            </div>
+            <div className="mt-3 space-y-2">
+              <textarea
+                rows={3}
+                maxLength={2000}
+                placeholder="请描述您的问题…"
+                value={offlineForm.content}
+                onChange={(e) => setOfflineForm((p) => ({ ...p, content: e.target.value }))}
+                className="w-full resize-none rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                data-testid="offline-content"
+              />
+              <input
+                type="text"
+                maxLength={80}
+                placeholder="您的称呼（选填）"
+                value={offlineForm.name}
+                onChange={(e) => setOfflineForm((p) => ({ ...p, name: e.target.value }))}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                data-testid="offline-name"
+              />
+              <input
+                type="tel"
+                maxLength={48}
+                placeholder="手机号（手机号 / 邮箱二选一）"
+                value={offlineForm.phone}
+                onChange={(e) => setOfflineForm((p) => ({ ...p, phone: e.target.value }))}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                data-testid="offline-phone"
+              />
+              <input
+                type="email"
+                maxLength={128}
+                placeholder="邮箱（手机号 / 邮箱二选一）"
+                value={offlineForm.email}
+                onChange={(e) => setOfflineForm((p) => ({ ...p, email: e.target.value }))}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                data-testid="offline-email"
+              />
+            </div>
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setOfflineOpen(false)}
+                className="flex-1 py-2 text-xs text-slate-600 rounded-lg hover:bg-slate-100"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={offlineSubmitting}
+                onClick={() => void submitOffline()}
+                className="flex-1 py-2 text-xs text-white rounded-lg disabled:opacity-50"
+                style={{ backgroundColor: primary }}
+                data-testid="offline-submit"
+              >
+                {offlineSubmitting ? '提交中…' : '提交留言'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* V1.5 · 批次 5：满意度评价弹窗（会话结束后弹出，可跳过；提交后显示感谢） */}
       {csatOpen && (

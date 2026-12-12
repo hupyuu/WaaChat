@@ -8,6 +8,7 @@ import {
   type AttachmentItem,
 } from '@/lib/repos/conversations';
 import { authorizeVisitor } from '@/lib/visitor-auth';
+import { handleOfflineCapture } from '@/lib/offline';
 
 export async function OPTIONS(req: Request) {
   return new Response(null, { status: 204, headers: corsHeaders(req.headers.get('origin')) });
@@ -61,23 +62,39 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       }),
     ]);
 
-    // V1.5 · 批次 3：会话还在排队且无人接手时，立刻跑一轮分配（不等 15 秒的定时清扫）
-    if (!conv.assignedAgentId) {
-      void triggerRoutingSweep().catch(() => {});
-    }
-
-    void notifySiteChannelsOnVisitorMessage({
-      siteId: conv.siteId,
+    // V1.5 · 批次 7：非营业时间 + 无人接手 → 转成离线留言并建工单（不再触发自动分配）
+    const offline = await handleOfflineCapture({
       conversationId: conv.id,
-      ticketNo: conv.ticketNo,
+      siteId: conv.siteId,
+      visitorId: visitor.id,
       visitorName: visitor.name,
       visitorContact: visitor.phone || visitor.email || '',
-      messageText: content || '[图片/附件]',
-      isNewConversation: isFirstVisitorMsg,
+      content: content || '[图片/附件]',
     });
 
+    if (!offline.captured) {
+      // V1.5 · 批次 3：会话还在排队且无人接手时，立刻跑一轮分配（不等 15 秒的定时清扫）
+      if (!conv.assignedAgentId) {
+        void triggerRoutingSweep().catch(() => {});
+      }
+
+      void notifySiteChannelsOnVisitorMessage({
+        siteId: conv.siteId,
+        conversationId: conv.id,
+        ticketNo: conv.ticketNo,
+        visitorName: visitor.name,
+        visitorContact: visitor.phone || visitor.email || '',
+        messageText: content || '[图片/附件]',
+        isNewConversation: isFirstVisitorMsg,
+      });
+    }
+
     const queue = await getQueueInfo(conv.id, conv.siteId);
-    return ok({ message, queue }, 201, headers);
+    return ok(
+      { message, queue, offline: offline.captured, ticket: offline.ticket },
+      201,
+      headers,
+    );
   } catch (err) {
     return handleApiError(err, headers);
   }

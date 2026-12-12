@@ -1,5 +1,6 @@
 import { requireAdmin } from '@/lib/auth';
-import { handleApiError, ok } from '@/lib/http';
+import { fail, handleApiError, ok } from '@/lib/http';
+import { validateBusinessHours } from '@/lib/business-hours';
 import { createSite, listSites, sanitizeSiteForAdmin, type SiteChannelBinding, type WidgetConfig } from '@/lib/repos/sites';
 
 function normalizeRoutingMode(raw?: string): 'manual' | 'round_robin' | 'least_busy' | undefined {
@@ -27,8 +28,15 @@ export async function POST(req: Request) {
       widgetConfig?: Partial<WidgetConfig>;
       routingMode?: 'manual' | 'round_robin' | 'least_busy';
       autoTransferSec?: number;
+      businessHours?: unknown;
       channelBindings?: SiteChannelBinding[];
     };
+    let businessHours;
+    if (body.businessHours !== undefined) {
+      const checked = validateBusinessHours(body.businessHours);
+      if (!checked.ok) return fail(checked.message, 400);
+      businessHours = checked.value;
+    }
     const site = await createSite({
       siteKey: body.siteKey || '',
       name: body.name || '',
@@ -37,6 +45,7 @@ export async function POST(req: Request) {
       widgetConfig: body.widgetConfig,
       routingMode: normalizeRoutingMode(body.routingMode),
       autoTransferSec: body.autoTransferSec,
+      businessHours,
       channelBindings: body.channelBindings,
     });
     // Return full secret once upon creation

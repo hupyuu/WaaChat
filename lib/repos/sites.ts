@@ -1,5 +1,6 @@
 import { decryptSecret, encryptSecret, randomHex } from '../crypto';
 import { execute, query, queryOne } from '../db';
+import { normalizeBusinessHours, type BusinessHours } from '../business-hours';
 
 export interface WidgetConfig {
   primaryColor: string;
@@ -39,6 +40,8 @@ export interface SiteRecord {
   allowedOrigins: string[];
   contextWebhookUrl: string;
   widgetConfig: WidgetConfig;
+  /** V1.5 批次7：营业时间（决定是否走离线留言 / 工单） */
+  businessHours: BusinessHours;
   routingMode: 'manual' | 'round_robin' | 'least_busy';
   /** 客服接单后多久没首响就自动转走/退回队列（秒）；0 = 关闭 */
   autoTransferSec: number;
@@ -56,6 +59,7 @@ interface SiteRow {
   allowed_origins: string;
   context_webhook_url: string;
   widget_config_json: WidgetConfig | string | null;
+  business_hours_json?: BusinessHours | string | null;
   routing_mode: 'manual' | 'round_robin' | 'least_busy';
   auto_transfer_sec?: number | null;
   is_active: number;
@@ -125,6 +129,7 @@ function mapRow(row: SiteRow, bindings: SiteChannelBinding[]): SiteRecord {
       .filter(Boolean),
     contextWebhookUrl: row.context_webhook_url || '',
     widgetConfig: parseWidgetConfig(row.widget_config_json),
+    businessHours: normalizeBusinessHours(row.business_hours_json ?? null),
     routingMode: row.routing_mode,
     autoTransferSec: Math.max(0, Number(row.auto_transfer_sec ?? 120) || 0),
     isActive: Boolean(row.is_active),
@@ -189,6 +194,7 @@ export async function createSite(input: {
   allowedOrigins?: string[];
   contextWebhookUrl?: string;
   widgetConfig?: Partial<WidgetConfig>;
+  businessHours?: BusinessHours;
   routingMode?: 'manual' | 'round_robin' | 'least_busy';
   autoTransferSec?: number;
   channelBindings?: SiteChannelBinding[];
@@ -209,8 +215,8 @@ export async function createSite(input: {
   };
 
   const res = await execute(
-    `INSERT INTO lc_sites (site_key, name, site_secret_enc, allowed_origins, context_webhook_url, widget_config_json, routing_mode, auto_transfer_sec)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO lc_sites (site_key, name, site_secret_enc, allowed_origins, context_webhook_url, widget_config_json, business_hours_json, routing_mode, auto_transfer_sec)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       siteKey,
       input.name.trim() || siteKey,
@@ -218,6 +224,7 @@ export async function createSite(input: {
       (input.allowedOrigins ?? ['*']).join('\n'),
       (input.contextWebhookUrl ?? '').trim(),
       JSON.stringify(widgetConfig),
+      JSON.stringify(normalizeBusinessHours(input.businessHours ?? null)),
       input.routingMode ?? 'manual',
       clampAutoTransferSec(input.autoTransferSec),
     ],
@@ -237,6 +244,7 @@ export async function updateSite(
     allowedOrigins?: string[];
     contextWebhookUrl?: string;
     widgetConfig?: Partial<WidgetConfig>;
+    businessHours?: BusinessHours;
     routingMode?: 'manual' | 'round_robin' | 'least_busy';
     autoTransferSec?: number;
     isActive?: boolean;
@@ -264,6 +272,10 @@ export async function updateSite(
   if (input.widgetConfig !== undefined) {
     sets.push('widget_config_json = ?');
     params.push(JSON.stringify({ ...current.widgetConfig, ...input.widgetConfig }));
+  }
+  if (input.businessHours !== undefined) {
+    sets.push('business_hours_json = ?');
+    params.push(JSON.stringify(normalizeBusinessHours(input.businessHours)));
   }
   if (input.routingMode !== undefined) {
     sets.push('routing_mode = ?');
@@ -318,6 +330,7 @@ export function sanitizeSiteForAdmin(site: SiteRecord, revealSecret = false) {
     allowedOrigins: site.allowedOrigins,
     contextWebhookUrl: site.contextWebhookUrl,
     widgetConfig: site.widgetConfig,
+    businessHours: site.businessHours,
     routingMode: site.routingMode,
     autoTransferSec: site.autoTransferSec,
     isActive: site.isActive,

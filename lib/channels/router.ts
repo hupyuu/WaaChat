@@ -9,6 +9,7 @@ import {
   type ConversationSummary,
 } from '../repos/conversations';
 import { getSiteById } from '../repos/sites';
+import { markTicketReplied } from '../repos/tickets';
 import { getChannelAdapter } from './index';
 import type { NormalizedInboundMessage } from './types';
 
@@ -92,6 +93,8 @@ export async function handleInboundImMessage(msg: NormalizedInboundMessage): Pro
       payload: { message },
     }),
   ]);
+  // V1.5 · 批次 7：渠道侧客服回复离线留言 → 工单转「处理中」并记录最后回复时间
+  void markTicketReplied(conversation.id).catch(() => {});
 
   const replyText = `✅ 已回复 [${conversation.siteName}] #${conversation.ticketNo}（${conversation.visitorName}）`;
   if (msg.replyFn) await msg.replyFn(replyText);
@@ -108,6 +111,8 @@ export async function notifySiteChannelsOnVisitorMessage(params: {
   visitorContact: string;
   messageText: string;
   isNewConversation: boolean;
+  /** V1.5 · 批次 7：离线留言 —— 立刻推送（不等未读超时），并带「离线留言」前缀 */
+  offline?: boolean;
 }): Promise<void> {
   const [site, bindings] = await Promise.all([
     getSiteById(params.siteId),
@@ -117,9 +122,10 @@ export async function notifySiteChannelsOnVisitorMessage(params: {
 
   const baseUrl = (process.env.APP_URL || 'http://127.0.0.1:3003').replace(/\/+$/, '');
   const deskUrl = `${baseUrl}/desk?c=${params.conversationId}`;
+  const messageText = params.offline ? `【离线留言】${params.messageText}` : params.messageText;
 
   for (const b of bindings) {
-    const shouldImmediate = params.isNewConversation && b.notifyOnNew;
+    const shouldImmediate = params.offline === true || (params.isNewConversation && b.notifyOnNew);
     const delaySec = shouldImmediate ? 0 : Math.max(0, b.unreadTimeoutSec ?? 30);
     const timerKey = `${params.conversationId}:${b.channel.id}`;
 
@@ -139,9 +145,9 @@ export async function notifySiteChannelsOnVisitorMessage(params: {
         siteKey: site.siteKey,
         visitorName: params.visitorName,
         visitorContact: params.visitorContact,
-        messageText: params.messageText,
+        messageText,
         deskUrl,
-        isNewConversation: params.isNewConversation,
+        isNewConversation: params.isNewConversation || params.offline === true,
         extraConfig: b.extraConfig,
       });
       if (!res.ok) {

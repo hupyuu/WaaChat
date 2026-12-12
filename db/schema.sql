@@ -243,3 +243,41 @@ CREATE TABLE IF NOT EXISTS lc_trigger_fires (
   KEY idx_tf_visitor (visitor_id),
   CONSTRAINT fk_tf_trigger FOREIGN KEY (trigger_id) REFERENCES lc_triggers(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lc_tickets (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  ticket_no VARCHAR(40) NOT NULL UNIQUE,
+  conversation_id BIGINT UNSIGNED NOT NULL,
+  site_id BIGINT UNSIGNED NOT NULL,
+  visitor_id BIGINT UNSIGNED NOT NULL,
+  subject VARCHAR(200) NOT NULL DEFAULT '',
+  content TEXT NOT NULL,
+  contact_name VARCHAR(80) NOT NULL DEFAULT '',
+  contact_email VARCHAR(128) NOT NULL DEFAULT '',
+  contact_phone VARCHAR(48) NOT NULL DEFAULT '',
+  status ENUM('open','processing','resolved','closed') NOT NULL DEFAULT 'open',
+  priority ENUM('low','normal','high') NOT NULL DEFAULT 'normal',
+  source ENUM('offline','desk','channel') NOT NULL DEFAULT 'offline',
+  assigned_agent_id BIGINT UNSIGNED NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  resolved_at DATETIME NULL,
+  last_reply_at DATETIME NULL,
+  UNIQUE KEY uq_ticket_conv (conversation_id),
+  KEY idx_ticket_site_status (site_id, status, created_at DESC),
+  KEY idx_ticket_assignee (assigned_agent_id, status),
+  CONSTRAINT fk_ticket_conv FOREIGN KEY (conversation_id) REFERENCES lc_conversations(id) ON DELETE CASCADE,
+  CONSTRAINT fk_ticket_site FOREIGN KEY (site_id) REFERENCES lc_sites(id) ON DELETE CASCADE,
+  CONSTRAINT fk_ticket_visitor FOREIGN KEY (visitor_id) REFERENCES lc_visitors(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lc_ticket_notes (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  ticket_id BIGINT UNSIGNED NOT NULL,
+  agent_id BIGINT UNSIGNED NULL,
+  agent_name VARCHAR(64) NOT NULL DEFAULT '',
+  content TEXT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_tn_ticket (ticket_id, id),
+  CONSTRAINT fk_tn_ticket FOREIGN KEY (ticket_id) REFERENCES lc_tickets(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
