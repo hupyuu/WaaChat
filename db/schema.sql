@@ -7,6 +7,8 @@ CREATE TABLE IF NOT EXISTS lc_agents (
   status ENUM('online','away','offline') NOT NULL DEFAULT 'online',
   max_concurrent_chats INT UNSIGNED NOT NULL DEFAULT 10,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
+  avatar_url VARCHAR(512) NOT NULL DEFAULT '',
+  show_avatar TINYINT(1) NOT NULL DEFAULT 1,
   im_identities_json JSON NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP

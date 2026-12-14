@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { withBase } from '@/lib/base-path';
+import { useI18n } from '@/components/i18n-provider';
+import type { TranslateParams } from '@/lib/i18n';
 
 interface ReportRange {
   siteId: number | null;
@@ -109,14 +111,14 @@ function pct(v: number): string {
   return `${Math.round((v || 0) * 100)}%`;
 }
 
-function fmtDuration(sec: number | null): string {
+function fmtDuration(sec: number | null, t: (key: string, params?: TranslateParams) => string): string {
   if (sec === null || sec === undefined || !Number.isFinite(sec)) return '—';
   const s = Math.max(0, Math.round(sec));
-  if (s < 60) return `${s} 秒`;
-  if (s < 3600) return `${Math.floor(s / 60)} 分 ${s % 60} 秒`;
+  if (s < 60) return t('{s} 秒', { s });
+  if (s < 3600) return t('{m} 分 {s} 秒', { m: Math.floor(s / 60), s: s % 60 });
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
-  return `${h} 小时 ${m} 分`;
+  return t('{h} 小时 {m} 分', { h, m });
 }
 
 function shiftDate(date: string, deltaDays: number): string {
@@ -159,6 +161,7 @@ function BarChart({
   color?: string;
   height?: number;
 }) {
+  const { t } = useI18n();
   const max = Math.max(1, ...points.map((p) => getValue(p)));
   const width = Math.max(640, points.length * 18);
   const slot = width / Math.max(points.length, 1);
@@ -170,7 +173,7 @@ function BarChart({
         height={height + 26}
         viewBox={`0 0 ${width} ${height + 26}`}
         role="img"
-        aria-label="趋势柱状图"
+        aria-label={t('趋势柱状图')}
       >
         <line x1={0} y1={height} x2={width} y2={height} stroke="#e2e8f0" strokeWidth={1} />
         {[0.25, 0.5, 0.75, 1].map((r) => (
@@ -191,7 +194,7 @@ function BarChart({
           const showTick = points.length <= 14 || i % Math.ceil(points.length / 14) === 0;
           return (
             <g key={getLabel(p) + i}>
-              <title>{`${getLabel(p)}：${value}`}</title>
+              <title>{t('{label}：{value}', { label: getLabel(p), value })}</title>
               <rect
                 x={x}
                 y={height - barHeight}
@@ -211,7 +214,7 @@ function BarChart({
           );
         })}
         <text x={0} y={10} fontSize={10} fill="#94a3b8">
-          峰值 {max}
+          {t('峰值 {max}', { max })}
         </text>
       </svg>
     </div>
@@ -220,6 +223,7 @@ function BarChart({
 
 export default function AdminReportsPage() {
   const router = useRouter();
+  const { t, tApi } = useI18n();
   const [sites, setSites] = useState<SiteItem[]>([]);
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
@@ -250,13 +254,13 @@ export default function AdminReportsPage() {
         const res = await fetch(`/api/admin/reports?${sp.toString()}`);
         const j = (await res.json()) as { ok: boolean; data?: { report: Report }; error?: string };
         if (!j.ok || !j.data) {
-          notify(j.error || '报表加载失败');
+          notify(j.error ? tApi(j.error) : t('报表加载失败'));
           return;
         }
         setReport(j.data.report);
         setToday((prev) => prev || j.data!.report.range.to);
       } catch {
-        notify('报表加载失败');
+        notify(t('报表加载失败'));
       } finally {
         setLoading(false);
       }
@@ -302,7 +306,7 @@ export default function AdminReportsPage() {
   };
 
   const applyCustom = () => {
-    if (!from || !to) return notify('请选择开始与结束日期');
+    if (!from || !to) return notify(t('请选择开始与结束日期'));
     setPreset('custom');
     void load({ from, to, siteId, slaSec });
   };
@@ -339,15 +343,15 @@ export default function AdminReportsPage() {
       <header className="h-14 bg-slate-900 text-white px-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <span className="w-7 h-7 rounded-lg bg-blue-500 flex items-center justify-center font-bold text-sm">W</span>
-          <span className="font-bold text-sm">WaaChat 数据报表中心</span>
-          <span className="text-xs text-slate-400">会话量 · 响应时效 · 客服绩效 · 满意度</span>
+          <span className="font-bold text-sm">{t('WaaChat 数据报表中心')}</span>
+          <span className="text-xs text-slate-400">{t('会话量 · 响应时效 · 客服绩效 · 满意度')}</span>
         </div>
         <div className="flex items-center gap-3 text-xs">
           <Link href="/admin" className="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 font-medium">
-            返回管理后台
+            {t('返回管理后台')}
           </Link>
           <Link href="/desk" className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 font-medium">
-            进入客服工作台
+            {t('进入客服工作台')}
           </Link>
         </div>
       </header>
@@ -364,10 +368,10 @@ export default function AdminReportsPage() {
           <div className="flex flex-wrap items-center gap-2">
             {(
               [
-                ['today', '今日'],
-                ['7d', '近 7 天'],
-                ['30d', '近 30 天'],
-                ['custom', '自定义'],
+                ['today', t('今日')],
+                ['7d', t('近 7 天')],
+                ['30d', t('近 30 天')],
+                ['custom', t('自定义')],
               ] as const
             ).map(([k, label]) => (
               <button
@@ -386,7 +390,7 @@ export default function AdminReportsPage() {
             <div className="flex items-center gap-1 text-sm text-slate-600 ml-2">
               <input
                 type="date"
-                aria-label="开始日期"
+                aria-label={t('开始日期')}
                 value={from}
                 onChange={(e) => {
                   setFrom(e.target.value);
@@ -394,10 +398,10 @@ export default function AdminReportsPage() {
                 }}
                 className="border border-slate-200 rounded-lg px-2 py-1 text-sm"
               />
-              <span>至</span>
+              <span>{t('至')}</span>
               <input
                 type="date"
-                aria-label="结束日期"
+                aria-label={t('结束日期')}
                 value={to}
                 onChange={(e) => {
                   setTo(e.target.value);
@@ -409,17 +413,17 @@ export default function AdminReportsPage() {
                 onClick={applyCustom}
                 className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-sm font-medium hover:bg-slate-800"
               >
-                查询
+                {t('查询')}
               </button>
             </div>
 
             <select
-              aria-label="站点筛选"
+              aria-label={t('站点筛选')}
               value={siteId}
               onChange={(e) => changeSite(Number(e.target.value))}
               className="border border-slate-200 rounded-lg px-2 py-1.5 text-sm text-slate-700"
             >
-              <option value={0}>全部站点</option>
+              <option value={0}>{t('全部站点')}</option>
               {sites.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}（{s.siteKey}）
@@ -428,38 +432,38 @@ export default function AdminReportsPage() {
             </select>
 
             <select
-              aria-label="首响达标阈值"
+              aria-label={t('首响达标阈值')}
               value={slaSec}
               onChange={(e) => changeSla(Number(e.target.value))}
               className="border border-slate-200 rounded-lg px-2 py-1.5 text-sm text-slate-700"
             >
-              <option value={30}>首响达标：30 秒内</option>
-              <option value={60}>首响达标：60 秒内</option>
-              <option value={180}>首响达标：3 分钟内</option>
-              <option value={300}>首响达标：5 分钟内</option>
+              <option value={30}>{t('首响达标：30 秒内')}</option>
+              <option value={60}>{t('首响达标：60 秒内')}</option>
+              <option value={180}>{t('首响达标：3 分钟内')}</option>
+              <option value={300}>{t('首响达标：5 分钟内')}</option>
             </select>
 
             <button
               onClick={() => load({ from: from || undefined, to: to || undefined, siteId, slaSec })}
               className="px-3 py-1.5 rounded-lg border border-slate-200 text-sm text-slate-600 hover:bg-slate-100"
             >
-              {loading ? '加载中…' : '刷新'}
+              {loading ? t('加载中…') : t('刷新')}
             </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
             <span>
-              统计区间：<b className="text-slate-700">{report ? `${report.range.from} ~ ${report.range.to}` : '—'}</b>
-              {report ? `（${report.range.days} 天）` : ''}
+              {t('统计区间：')}<b className="text-slate-700">{report ? `${report.range.from} ~ ${report.range.to}` : '—'}</b>
+              {report ? t('（{days} 天）', { days: report.range.days }) : ''}
             </span>
             <span className="mx-1">·</span>
-            <span>导出：</span>
+            <span>{t('导出：')}</span>
             {(
               [
-                ['overview', '概览指标'],
-                ['trend', '每日趋势'],
-                ['agents', '客服绩效'],
-                ['conversations', '会话明细'],
+                ['overview', t('概览指标')],
+                ['trend', t('每日趋势')],
+                ['agents', t('客服绩效')],
+                ['conversations', t('会话明细')],
               ] as const
             ).map(([type, label]) => (
               <a
@@ -477,55 +481,55 @@ export default function AdminReportsPage() {
         {/* KPI */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <KpiCard
-            label="新增会话"
+            label={t('新增会话')}
             value={kpi ? String(kpi.conversations) : '—'}
-            sub={kpi ? `独立访客 ${kpi.visitors}（新访客 ${kpi.newVisitors}）` : ''}
+            sub={kpi ? t('独立访客 {v}（新访客 {n}）', { v: kpi.visitors, n: kpi.newVisitors }) : ''}
           />
           <KpiCard
-            label="解决率"
+            label={t('解决率')}
             value={kpi ? pct(kpi.resolutionRate) : '—'}
-            sub={kpi ? `区间内解决 ${kpi.resolvedInRange} · 当前未结束 ${kpi.openNow}` : ''}
+            sub={kpi ? t('区间内解决 {a} · 当前未结束 {b}', { a: kpi.resolvedInRange, b: kpi.openNow }) : ''}
             accent="text-emerald-600"
           />
           <KpiCard
-            label="平均首次响应"
-            value={kpi ? fmtDuration(kpi.avgFirstResponseSec) : '—'}
-            sub={kpi ? `首响覆盖率 ${pct(kpi.firstResponseRate)}（${kpi.responded}/${kpi.conversations}）` : ''}
+            label={t('平均首次响应')}
+            value={kpi ? fmtDuration(kpi.avgFirstResponseSec, t) : '—'}
+            sub={kpi ? t('首响覆盖率 {p}（{r}/{c}）', { p: pct(kpi.firstResponseRate), r: kpi.responded, c: kpi.conversations }) : ''}
             accent="text-blue-600"
           />
           <KpiCard
-            label={`${report?.range.slaSec ?? slaSec} 秒内首响达标率`}
+            label={t('{n} 秒内首响达标率', { n: report?.range.slaSec ?? slaSec })}
             value={kpi ? pct(kpi.slaRate) : '—'}
-            sub={kpi ? `达标 ${kpi.withinSla} / 已首响 ${kpi.responded}` : ''}
+            sub={kpi ? t('达标 {a} / 已首响 {b}', { a: kpi.withinSla, b: kpi.responded }) : ''}
             accent="text-indigo-600"
           />
           <KpiCard
-            label="平均等待接入"
-            value={kpi ? fmtDuration(kpi.avgWaitSec) : '—'}
-            sub="排队 → 客服接入"
+            label={t('平均等待接入')}
+            value={kpi ? fmtDuration(kpi.avgWaitSec, t) : '—'}
+            sub={t('排队 → 客服接入')}
           />
           <KpiCard
-            label="平均解决耗时"
-            value={kpi ? fmtDuration(kpi.avgResolutionSec) : '—'}
-            sub="会话创建 → 标记已解决"
+            label={t('平均解决耗时')}
+            value={kpi ? fmtDuration(kpi.avgResolutionSec, t) : '—'}
+            sub={t('会话创建 → 标记已解决')}
           />
           <KpiCard
-            label="客户满意度"
+            label={t('客户满意度')}
             value={kpi && kpi.csatAvg !== null ? `${kpi.csatAvg} / 5` : '—'}
-            sub={kpi ? `评价 ${kpi.csatResponses} 条 · 评价率 ${pct(kpi.csatRate)}` : ''}
+            sub={kpi ? t('评价 {n} 条 · 评价率 {p}', { n: kpi.csatResponses, p: pct(kpi.csatRate) }) : ''}
             accent="text-amber-600"
           />
           <KpiCard
-            label="消息总量"
+            label={t('消息总量')}
             value={kpi ? String(kpi.visitorMessages + kpi.agentMessages) : '—'}
-            sub={kpi ? `访客 ${kpi.visitorMessages} · 客服 ${kpi.agentMessages}` : ''}
+            sub={kpi ? t('访客 {a} · 客服 {b}', { a: kpi.visitorMessages, b: kpi.agentMessages }) : ''}
           />
         </div>
 
         {/* 趋势 */}
         <div className="bg-white rounded-2xl border border-slate-200 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <h2 className="font-semibold text-slate-900">每日趋势</h2>
+            <h2 className="font-semibold text-slate-900">{t('每日趋势')}</h2>
             <div className="flex gap-1">
               {(Object.keys(METRIC_LABEL) as TrendMetric[]).map((m) => (
                 <button
@@ -535,7 +539,7 @@ export default function AdminReportsPage() {
                     metric === m ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                   }`}
                 >
-                  {METRIC_LABEL[m]}
+                  {t(METRIC_LABEL[m])}
                 </button>
               ))}
             </div>
@@ -553,19 +557,19 @@ export default function AdminReportsPage() {
 
         {/* 客服绩效 */}
         <div className="bg-white rounded-2xl border border-slate-200 p-5">
-          <h2 className="font-semibold text-slate-900 mb-3">客服绩效</h2>
+          <h2 className="font-semibold text-slate-900 mb-3">{t('客服绩效')}</h2>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-slate-500 border-b border-slate-200">
-                  <th className="py-2 pr-3">客服</th>
-                  <th className="py-2 px-3">会话数</th>
-                  <th className="py-2 px-3">已解决</th>
-                  <th className="py-2 px-3">解决率</th>
-                  <th className="py-2 px-3">平均首响</th>
-                  <th className="py-2 px-3">平均解决耗时</th>
-                  <th className="py-2 px-3">工作台回复数</th>
-                  <th className="py-2 px-3">满意度</th>
+                  <th className="py-2 pr-3">{t('客服')}</th>
+                  <th className="py-2 px-3">{t('会话数')}</th>
+                  <th className="py-2 px-3">{t('已解决')}</th>
+                  <th className="py-2 px-3">{t('解决率')}</th>
+                  <th className="py-2 px-3">{t('平均首响')}</th>
+                  <th className="py-2 px-3">{t('平均解决耗时')}</th>
+                  <th className="py-2 px-3">{t('工作台回复数')}</th>
+                  <th className="py-2 px-3">{t('满意度')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -573,23 +577,23 @@ export default function AdminReportsPage() {
                   <tr key={a.agentId} className="border-b border-slate-100 last:border-0">
                     <td className="py-2 pr-3">
                       <span className="font-medium text-slate-800">{a.displayName}</span>
-                      {!a.isActive && <span className="ml-2 text-xs text-slate-400">（已停用）</span>}
+                      {!a.isActive && <span className="ml-2 text-xs text-slate-400">{t('（已停用）')}</span>}
                     </td>
                     <td className="py-2 px-3">{a.conversations}</td>
                     <td className="py-2 px-3">{a.resolved}</td>
                     <td className="py-2 px-3">{pct(a.resolutionRate)}</td>
-                    <td className="py-2 px-3">{fmtDuration(a.avgFirstResponseSec)}</td>
-                    <td className="py-2 px-3">{fmtDuration(a.avgResolutionSec)}</td>
+                    <td className="py-2 px-3">{fmtDuration(a.avgFirstResponseSec, t)}</td>
+                    <td className="py-2 px-3">{fmtDuration(a.avgResolutionSec, t)}</td>
                     <td className="py-2 px-3">{a.replies}</td>
                     <td className="py-2 px-3">
-                      {a.csatAvg !== null ? `${a.csatAvg} / 5（${a.csatResponses}）` : '—'}
+                      {a.csatAvg !== null ? t('{avg} / 5（{count}）', { avg: a.csatAvg, count: a.csatResponses }) : '—'}
                     </td>
                   </tr>
                 ))}
                 {(report?.agents.length ?? 0) === 0 && (
                   <tr>
                     <td colSpan={8} className="py-6 text-center text-slate-400 text-sm">
-                      暂无客服数据
+                      {t('暂无客服数据')}
                     </td>
                   </tr>
                 )}
@@ -597,14 +601,14 @@ export default function AdminReportsPage() {
             </table>
           </div>
           <p className="text-xs text-slate-400 mt-3">
-            口径：会话数 / 解决数 / 满意度按「当前归属客服」统计；转接过的会话计入最终接待人。回复数只统计在工作台发出的消息（IM 群内回复计入消息来源分布）。
+            {t('口径：会话数 / 解决数 / 满意度按「当前归属客服」统计；转接过的会话计入最终接待人。回复数只统计在工作台发出的消息（IM 群内回复计入消息来源分布）。')}
           </p>
         </div>
 
         {/* 满意度 + 来源/标签 */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="bg-white rounded-2xl border border-slate-200 p-5">
-            <h2 className="font-semibold text-slate-900 mb-3">满意度分布</h2>
+            <h2 className="font-semibold text-slate-900 mb-3">{t('满意度分布')}</h2>
             <div className="space-y-2">
               {[5, 4, 3, 2, 1].map((score) => {
                 const n = kpi?.csatDistribution[score - 1] ?? 0;
@@ -612,7 +616,7 @@ export default function AdminReportsPage() {
                 const ratio = total > 0 ? n / total : 0;
                 return (
                   <div key={score} className="flex items-center gap-3 text-sm">
-                    <span className="w-12 text-slate-600">{score} 分</span>
+                    <span className="w-12 text-slate-600">{t('{score} 分', { score })}</span>
                     <div className="flex-1 h-3 bg-slate-100 rounded-full overflow-hidden">
                       <div
                         className="h-full bg-amber-400"
@@ -626,32 +630,32 @@ export default function AdminReportsPage() {
                 );
               })}
             </div>
-            <h3 className="font-medium text-slate-800 text-sm mt-5 mb-2">最新评价留言</h3>
+            <h3 className="font-medium text-slate-800 text-sm mt-5 mb-2">{t('最新评价留言')}</h3>
             <div className="space-y-2 max-h-56 overflow-y-auto">
               {(report?.csatComments ?? []).map((c) => (
                 <div key={c.conversationId} className="border border-slate-100 rounded-xl p-2.5 text-xs">
                   <div className="flex items-center justify-between text-slate-400">
                     <span>
-                      {c.visitorName || '匿名访客'} · {c.ticketNo}
+                      {(c.visitorName || t('匿名访客'))} · {c.ticketNo}
                     </span>
-                    <span className="text-amber-600 font-medium">{c.score} 分</span>
+                    <span className="text-amber-600 font-medium">{t('{score} 分', { score: c.score })}</span>
                   </div>
                   <div className="text-slate-700 mt-1 break-words">{c.comment}</div>
                 </div>
               ))}
               {(report?.csatComments.length ?? 0) === 0 && (
-                <div className="text-xs text-slate-400 py-4 text-center">暂无评价留言</div>
+                <div className="text-xs text-slate-400 py-4 text-center">{t('暂无评价留言')}</div>
               )}
             </div>
           </div>
 
           <div className="space-y-6">
             <div className="bg-white rounded-2xl border border-slate-200 p-5">
-              <h2 className="font-semibold text-slate-900 mb-3">消息来源分布</h2>
+              <h2 className="font-semibold text-slate-900 mb-3">{t('消息来源分布')}</h2>
               <div className="space-y-2">
                 {(report?.sources ?? []).map((s) => (
                   <div key={s.source} className="flex items-center gap-3 text-sm">
-                    <span className="w-24 text-slate-600">{SOURCE_LABEL[s.source] ?? s.source}</span>
+                    <span className="w-24 text-slate-600">{t(SOURCE_LABEL[s.source] ?? s.source)}</span>
                     <div className="flex-1 h-3 bg-slate-100 rounded-full overflow-hidden">
                       <div
                         className="h-full bg-blue-500"
@@ -662,13 +666,13 @@ export default function AdminReportsPage() {
                   </div>
                 ))}
                 {(report?.sources.length ?? 0) === 0 && (
-                  <div className="text-xs text-slate-400 py-4 text-center">区间内没有消息</div>
+                  <div className="text-xs text-slate-400 py-4 text-center">{t('区间内没有消息')}</div>
                 )}
               </div>
             </div>
 
             <div className="bg-white rounded-2xl border border-slate-200 p-5">
-              <h2 className="font-semibold text-slate-900 mb-3">标签分布</h2>
+              <h2 className="font-semibold text-slate-900 mb-3">{t('标签分布')}</h2>
               <div className="space-y-2">
                 {(report?.tags ?? []).map((t) => (
                   <div key={t.tagId} className="flex items-center gap-3 text-sm">
@@ -686,7 +690,7 @@ export default function AdminReportsPage() {
                   </div>
                 ))}
                 {(report?.tags.length ?? 0) === 0 && (
-                  <div className="text-xs text-slate-400 py-4 text-center">区间内没有打标签的会话</div>
+                  <div className="text-xs text-slate-400 py-4 text-center">{t('区间内没有打标签的会话')}</div>
                 )}
               </div>
             </div>
@@ -696,7 +700,7 @@ export default function AdminReportsPage() {
         {/* 时段分布 + 站点 */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5">
-            <h2 className="font-semibold text-slate-900 mb-3">咨询时段分布（按小时）</h2>
+            <h2 className="font-semibold text-slate-900 mb-3">{t('咨询时段分布（按小时）')}</h2>
             <BarChart
               points={hourPoints}
               getValue={(p) => Number(p.conversations ?? 0) || 0}
@@ -706,13 +710,13 @@ export default function AdminReportsPage() {
             />
           </div>
           <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5">
-            <h2 className="font-semibold text-slate-900 mb-3">站点分布</h2>
+            <h2 className="font-semibold text-slate-900 mb-3">{t('站点分布')}</h2>
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-slate-500 border-b border-slate-200">
-                  <th className="py-2">站点</th>
-                  <th className="py-2">会话</th>
-                  <th className="py-2">已解决</th>
+                  <th className="py-2">{t('站点')}</th>
+                  <th className="py-2">{t('会话')}</th>
+                  <th className="py-2">{t('已解决')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -733,12 +737,12 @@ export default function AdminReportsPage() {
 
         {/* 口径说明 */}
         <div className="bg-white rounded-2xl border border-slate-200 p-5 text-xs text-slate-500 space-y-1">
-          <div className="font-medium text-slate-700 mb-1">指标口径</div>
-          <div>· 新增会话 / 独立访客 / 满意度：按区间内创建的会话统计。</div>
-          <div>· 首次响应时长 = 访客第一条消息 → 客服第一条回复（工作台或 IM 回复都算）；访客没发过消息的会话不计入首响覆盖率与达标率。</div>
-          <div>· 等待接入时长 = 进入排队 → 客服接单 / 自动分配；解决耗时 = 会话创建 → 标记已解决。</div>
-          <div>· 解决率 = 区间内创建且已标记解决的会话 / 区间内创建的会话；「区间内解决」按解决时间落在区间内统计。</div>
-          <div>· 时区以数据库服务器为准（东八区），日期为闭区间。</div>
+          <div className="font-medium text-slate-700 mb-1">{t('指标口径')}</div>
+          <div>· {t('新增会话 / 独立访客 / 满意度：按区间内创建的会话统计。')}</div>
+          <div>· {t('首次响应时长 = 访客第一条消息 → 客服第一条回复（工作台或 IM 回复都算）；访客没发过消息的会话不计入首响覆盖率与达标率。')}</div>
+          <div>· {t('等待接入时长 = 进入排队 → 客服接单 / 自动分配；解决耗时 = 会话创建 → 标记已解决。')}</div>
+          <div>· {t('解决率 = 区间内创建且已标记解决的会话 / 区间内创建的会话；「区间内解决」按解决时间落在区间内统计。')}</div>
+          <div>· {t('时区以数据库服务器为准（东八区），日期为闭区间。')}</div>
         </div>
       </div>
     </div>

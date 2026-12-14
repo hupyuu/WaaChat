@@ -10,6 +10,8 @@ export interface AgentRow {
   status: 'online' | 'away' | 'offline';
   max_concurrent_chats: number;
   is_active: number;
+  avatar_url: string;
+  show_avatar: number;
   im_identities_json: Record<string, string> | string | null;
   created_at: string;
   updated_at: string;
@@ -23,6 +25,10 @@ export interface AgentPublic {
   status: 'online' | 'away' | 'offline';
   maxConcurrentChats: number;
   isActive: boolean;
+  /** V1.6：头像地址（上传后的 /api/uploads/... 或外部 http(s) 地址） */
+  avatarUrl: string;
+  /** V1.6：是否显示头像（关掉后前端不渲染任何头像） */
+  showAvatar: boolean;
   imIdentities: Record<string, string>;
   createdAt: string;
 }
@@ -49,6 +55,8 @@ export function toAgentPublic(row: AgentRow): AgentPublic {
     status: row.status,
     maxConcurrentChats: row.max_concurrent_chats,
     isActive: Boolean(row.is_active),
+    avatarUrl: row.avatar_url || '',
+    showAvatar: row.show_avatar === null || row.show_avatar === undefined ? true : Boolean(row.show_avatar),
     imIdentities: parseJsonObj(row.im_identities_json),
     createdAt: row.created_at,
   };
@@ -82,6 +90,8 @@ export async function createAgent(input: {
   displayName: string;
   role: 'owner' | 'admin' | 'agent';
   maxConcurrentChats?: number;
+  avatarUrl?: string;
+  showAvatar?: boolean;
   imIdentities?: Record<string, string>;
 }): Promise<AgentPublic> {
   const username = input.username.trim();
@@ -95,14 +105,16 @@ export async function createAgent(input: {
   if (existing) throw new Error('用户名已存在');
 
   const res = await execute(
-    `INSERT INTO lc_agents (username, password_hash, display_name, role, max_concurrent_chats, im_identities_json)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO lc_agents (username, password_hash, display_name, role, max_concurrent_chats, avatar_url, show_avatar, im_identities_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       username,
       hashPassword(input.password),
       input.displayName.trim() || username,
       input.role,
       input.maxConcurrentChats ?? 10,
+      (input.avatarUrl || '').trim(),
+      input.showAvatar === false ? 0 : 1,
       JSON.stringify(input.imIdentities ?? {}),
     ],
   );
@@ -120,6 +132,10 @@ export async function updateAgent(
     maxConcurrentChats?: number;
     isActive?: boolean;
     password?: string;
+    /** V1.6：设置头像（空串 = 清除头像） */
+    avatarUrl?: string;
+    /** V1.6：是否显示头像 */
+    showAvatar?: boolean;
     imIdentities?: Record<string, string>;
   },
 ): Promise<AgentPublic> {
@@ -148,6 +164,14 @@ export async function updateAgent(
   if (input.password && input.password.length >= 6) {
     sets.push('password_hash = ?');
     params.push(hashPassword(input.password));
+  }
+  if (input.avatarUrl !== undefined) {
+    sets.push('avatar_url = ?');
+    params.push(input.avatarUrl.trim().slice(0, 512));
+  }
+  if (input.showAvatar !== undefined) {
+    sets.push('show_avatar = ?');
+    params.push(input.showAvatar ? 1 : 0);
   }
   if (input.imIdentities !== undefined) {
     sets.push('im_identities_json = ?');

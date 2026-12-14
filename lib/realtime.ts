@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { createRedisSubscriber, getRedis, REDIS_PREFIX } from './redis';
+import { createRedisSubscriber, getRedis, redisPrefix } from './redis';
 
 export interface RealtimeEvent {
   type:
@@ -29,9 +29,10 @@ export interface RealtimeEvent {
   ts: number;
 }
 
-const DESK_CHANNEL = `${REDIS_PREFIX}rt:desk`;
-const chatChannel = (convId: number) => `${REDIS_PREFIX}rt:chat:${convId}`;
-const visitorChannel = (visitorId: number) => `${REDIS_PREFIX}rt:visitor:${visitorId}`;
+// V1.6：前缀来自安装配置（可能是动态的），所以频道名改成函数
+const deskChannel = () => `${redisPrefix()}rt:desk`;
+const chatChannel = (convId: number) => `${redisPrefix()}rt:chat:${convId}`;
+const visitorChannel = (visitorId: number) => `${redisPrefix()}rt:visitor:${visitorId}`;
 
 const globalForRt = globalThis as unknown as {
   __waachatBus?: EventEmitter;
@@ -48,7 +49,7 @@ function getBus(): EventEmitter {
     globalForRt.__waachatSubStarted = true;
     try {
       const sub = createRedisSubscriber();
-      void sub.psubscribe(`${REDIS_PREFIX}rt:*`).catch(() => {});
+      void sub.psubscribe(`${redisPrefix()}rt:*`).catch(() => {});
       sub.on('pmessage', (_pattern, channel, message) => {
         try {
           const ev = JSON.parse(message) as RealtimeEvent;
@@ -67,9 +68,9 @@ function getBus(): EventEmitter {
 export async function publishDeskEvent(ev: Omit<RealtimeEvent, 'ts'>): Promise<void> {
   const full: RealtimeEvent = { ...ev, ts: Date.now() };
   try {
-    await getRedis().publish(DESK_CHANNEL, JSON.stringify(full));
+    await getRedis().publish(deskChannel(), JSON.stringify(full));
   } catch {
-    getBus().emit(DESK_CHANNEL, full);
+    getBus().emit(deskChannel(), full);
   }
 }
 
@@ -85,8 +86,8 @@ export async function publishChatEvent(convId: number, ev: Omit<RealtimeEvent, '
 
 export function subscribeDeskEvents(listener: (ev: RealtimeEvent) => void): () => void {
   const bus = getBus();
-  bus.on(DESK_CHANNEL, listener);
-  return () => bus.off(DESK_CHANNEL, listener);
+  bus.on(deskChannel(), listener);
+  return () => bus.off(deskChannel(), listener);
 }
 
 export function subscribeChatEvents(convId: number, listener: (ev: RealtimeEvent) => void): () => void {

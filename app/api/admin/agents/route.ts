@@ -20,6 +20,8 @@ export async function POST(req: Request) {
       displayName?: string;
       role?: 'admin' | 'agent';
       maxConcurrentChats?: number;
+      avatarUrl?: string;
+      showAvatar?: boolean;
     };
     const agent = await createAgent({
       username: body.username || '',
@@ -27,6 +29,8 @@ export async function POST(req: Request) {
       displayName: body.displayName || '',
       role: body.role === 'admin' ? 'admin' : 'agent',
       maxConcurrentChats: body.maxConcurrentChats ?? 10,
+      avatarUrl: body.avatarUrl,
+      showAvatar: body.showAvatar,
     });
     return ok({ agent }, 201);
   } catch (err) {

@@ -5,6 +5,7 @@
 ## 核心特性
 
 - **完全独立、可迁移**：独立数据库与独立管理后台（`/admin`），不依赖任何业务站代码；支持同机复用 MySQL/Redis 或跨服务器独立部署。
+- **一次性安装向导**：第一次打开 `/setup`，点几下就能把**数据库 / Redis / Docker 容器名 / 端口 / 子路径**配好，并直接生成可用的 `docker-compose.yml` 与 `.env`。
 - **多站点多租户**：单个 WaaChat 实例可同时接入多个网站（`siteKey` + `siteSecret`），支持多站共用 1 个机器人、每站独立机器人、或 1 站同时绑定多个 IM 通道。
 - **5 大 IM 通道统一抽象（`ChannelPool`）**：
   - **钉钉（DingTalk）**：Stream 长连接（免公网回调）+ 群 Webhook（加签）+ **机器人单聊推送（免群 Webhook）**
@@ -12,25 +13,70 @@
   - **Telegram**：Long Polling 长轮询 / Webhook + 支持自定义 API 反代地址 + 引用/Topic 回复路由
   - **飞书 / Lark**：事件回调（支持加密 & 话题回复）+ 应用消息 / 群 Webhook
   - **Slack**：Socket Mode 长连接（免公网回调）+ Events API + 线程回复
-- **多站点三栏实时工作台（`/desk`）**：全局 SSE 秒级推送、站点色标、抢单/转接、内部备注、`Ctrl+V` 粘贴截图、`/` 快捷话术、会话标签、右侧 **Context Webhook** 动态业务卡片。
+- **多站点三栏实时工作台（`/desk`）**：全局 SSE 秒级推送、站点色标、抢单/转接、内部备注、`Ctrl+V` 粘贴截图、`/` 快捷话术、会话标签、右侧 **Context Webhook** 动态业务卡片（**支持图片**）。
 - **轻量访客端（`/chat` + `/widget.js`）**：零依赖悬浮气泡、iframe 隔离、无状态 JWT 透传登录态、已读回执、5 星满意度评价（CSAT）。
+- **客服头像**：后台可上传头像，并单独控制「是否显示客服头像」；工作台与访客侧同步生效。
+- **中英双语**：内置轻量 i18n（无第三方库），按 cookie / `Accept-Language` 自动选择，右上角可一键切换。
 
-## 快速接入（业务站）
+---
+
+## 一、首次安装（推荐：安装向导）
+
+```bash
+git clone <repo> waachat && cd waachat
+cp .env.example .env.local          # 可留空，安装向导会写入 data/install.json
+docker compose up -d --build
+```
+
+浏览器打开 `http://<服务器IP>:3003/setup`，按向导走 5 步：
+
+| 步骤 | 内容 |
+|---|---|
+| 1 · 环境检查 | Node 版本 / 是否在容器内 / 数据目录是否可写 / 当前端口 |
+| 2 · 数据库 | MySQL 地址、端口、**库名**、用户、密码、时区 → **测试连接并自动建库建表** |
+| 3 · Redis | 地址、端口、密码、**键前缀** → 测试连接 |
+| 4 · 部署参数 | **Docker 容器名**、宿主机端口、**子路径前缀**、对外访问地址 |
+| 5 · 管理员 | 首个超级管理员账号 + 密钥（留空自动生成） |
+
+向导结束后会给出 4 个**可直接使用**的部署文件（可复制 / 下载）：
+
+- `docker-compose.yml` —— MySQL + Redis + WaaChat 一键编排（容器名、端口按你填的生成）
+- `.env` —— 环境变量（数据库 / Redis / 密钥 / 子路径）
+- `nginx.conf.example` —— 反代示例（含 SSE 必需的 `proxy_buffering off`）
+- `README-INSTALL.md` —— 部署说明
+
+### 安装配置存在哪？
+
+向导把连接参数与密钥写到 **`<数据目录>/install.json`**（默认 `process.cwd()/data/install.json`，容器内 `/app/data/install.json`，权限 600）。
+
+**优先级：`install.json` > 环境变量 > 默认值。** 所以「先跑起来再向导配置」是成立的：环境变量没配好也不影响向导工作，向导写完后进程内重建连接池即刻生效，**不需要重启容器**。
+
+> ⚠️ 数据库**必须先存在**（应用只建表不建库），但向导的「测试连接」按钮会帮你把库建出来。
+
+---
+
+## 二、接入自己的网站（业务站）
 
 ### 1. 前端悬浮气泡
 
 ```html
 <script
   src="http://你的WaaChat地址:3003/widget.js"
-  data-site="waayun"
+  data-site="你的siteKey"
   data-token="可选_HS256_JWT"
   defer
 ></script>
 ```
 
-### 2. JWT 用户身份透传（可选）
+- `data-site`：**必填**，后台「接入站点」里创建站点时拿到的 siteKey；
+- `data-token`：可选，带上后访客是「已登录用户」身份（见下）；
+- `data-color` / `data-position=left|right` / `data-base-url`：可选；
+- widget.js 会**从自身 src 自动推导部署根地址**（`https://x.com/waachat/widget.js` → `https://x.com/waachat`），子路径部署无需额外配置；
+- iframe 是**懒加载**的：访客第一次点开才建会话，只逛页面不会在工作台产生排队会话。
 
-使用后台生成的 `siteSecret` 以 `HS256` 签发：
+### 2. JWT 用户身份透传（可选但强烈建议）
+
+用后台生成的 `siteSecret` 以 `HS256` 签发：
 
 ```json
 {
@@ -42,46 +88,117 @@
 }
 ```
 
+`sub` 是业务侧用户 ID，工作台右侧会显示成「业务 UID」，Context Webhook 也会收到它。
+
 ### 3. Context Webhook（右侧业务卡片，可选）
 
-WaaChat 在客服打开会话时向站点配置的 `contextWebhookUrl` 发送 `POST` 请求（带 `X-WaaChat-Timestamp` 与 `X-WaaChat-Signature = HMAC_SHA256(ts + "." + body, siteSecret)`），返回：
+WaaChat 在客服打开会话时向站点配置的 `contextWebhookUrl` 发送 `POST`：
+
+- 请求头：`X-WaaChat-Timestamp` + `X-WaaChat-Signature = HMAC_SHA256(ts + "." + body, siteSecret)`
+- 请求体：`{ siteKey, externalUserId, visitorName, email, phone }`
+- 超时 4 秒；失败 / 格式不对 → 静默不显示卡片（不影响聊天）
+
+返回：
 
 ```json
 {
   "sections": [
     {
-      "title": "云手机设备",
-      "items": [{ "label": "SN-001", "value": "运行中 · 剩12天" }]
+      "title": "我的订单",
+      "image": "https://cdn.example.com/orders.png",
+      "items": [
+        { "label": "SN-001", "value": "运行中 · 剩 12 天", "badge": "ok",
+          "image": "https://cdn.example.com/device.png", "imageShape": "circle",
+          "href": "https://example.com/orders/SN-001" }
+      ]
     }
   ]
 }
 ```
 
-## 本地部署
+- `title`：**分组标题**，WaaChat 完全不理解业务语义，返回什么就显示什么（云手机设备 / 最近订单 / 我的订单 / 会员等级…都是站点自己的事）；
+- `items[].image`：**可选图片**（绝对 http(s) 地址，或 WaaChat 自己的 `/api/uploads/...`）；
+- `items[].imageShape`：`circle`（圆形头像）/ `rounded`（默认）/ `square`；
+- `items[].href`：可选点击链接；
+- `items[].badge`：`ok` / `warn` / `error` / `info`，渲染成彩色小标签；
+- 最多 8 个 section；只放行 `http(s)` 与根相对地址（挡掉 `javascript:` / `data:`）。
+
+> **不配 `contextWebhookUrl` 也完全没问题**：右栏就只剩「访客信息 / 会话标签 / 快捷话术」，干净通用。
+
+---
+
+## 三、部署
+
+### 目录与容器
+
+| 项 | 值 |
+|---|---|
+| 项目目录 | `/root/app-waachat`（git `main`） |
+| **容器名 / 镜像** | **`app-waachat`** / `app-waachat:latest` |
+| 网络 | `app-network` |
+| 端口 | `0.0.0.0:3003:3003`（容器内 `PORT=3003`） |
+| 数据目录 | 宿主 `data/` → 容器 `/app/data`（`data/uploads` 存附件，`data/install.json` 存安装配置） |
+| MySQL | 复用宿主 `app-mysql`（`127.0.0.1:3268`→3306），**独立库 `waachat`** |
+| Redis | 复用宿主 `app-redis`（`127.0.0.1:6379`），**独立前缀 `waachat:`** |
+
+### 部署脚本
 
 ```bash
-cp .env.example .env.local
-# 填写 MySQL / Redis / MASTER_KEY / SESSION_SECRET
-bash scripts/deploy.sh
+cd /root/app-waachat
+./scripts/deploy.sh          # typecheck → next build → docker build → 重建容器 → 健康检查
 ```
 
-首次启动后访问 `http://<服务器IP>:3003/setup` 创建首个超级管理员账号。
+健康检查**必须带 basePath**：`http://127.0.0.1:3003/waachat/api/health`。
 
-## 反向代理子路径部署（如 `https://example.com/kf/`）
+### 子路径部署（如 `https://example.com/waachat/`）
 
-设置 `NEXT_PUBLIC_BASE_PATH=/kf` + `APP_URL=https://example.com/kf` 即可，**无需独立域名**：
+设置 `NEXT_PUBLIC_BASE_PATH=/waachat` + `APP_URL=https://example.com/waachat` 即可，**无需独立域名**：
 
 - Next 的 `basePath` 会自动给 `next/link`、`router.push`、`redirect()`、`/_next/*` 加前缀；
-  用户自己写的 `fetch('/api/...')`、`new EventSource('/api/...')`、`<img src="/api/uploads/...">`
+- 用户自己写的 `fetch('/api/...')`、`new EventSource('/api/...')`、`<img src="/api/uploads/...">`
   由根布局里的内联引导脚本 + `withBase()` 统一补前缀；
-- `public/widget.js` 会按自身 `src` 自动推导站点根路径（也可用 `data-base-url` 显式覆盖），
-  因此业务站只要写 `<script src="https://example.com/kf/widget.js" data-site="xxx">` 即可；
-- nginx 侧 `location ^~ /kf/ { proxy_pass http://waachat:3003; }`（**不要**在 `proxy_pass` 末尾加 `/`，
-  路径原样透传），并保留 `proxy_buffering off` + `Upgrade/Connection` 头（SSE 与 WebSocket 需要）；
-- ⚠️ nginx 的 `location` 级 `add_header` 会**丢弃** server 级继承的所有 `add_header`，
-  需要的头要在 location 里重写一遍。
+- `public/widget.js` 按自身 `src` 自动推导站点根路径，业务站只要写
+  `<script src="https://example.com/waachat/widget.js" data-site="xxx">` 即可；
+- nginx 侧 `location ^~ /waachat/ { proxy_pass http://waachat:3003; }`（**不要**在 `proxy_pass` 末尾加 `/`，路径原样透传），并保留 `proxy_buffering off` + `Upgrade/Connection` 头（SSE 需要）；
+- ⚠️ nginx 的 `location` 级 `add_header` 会**丢弃** server 级继承的所有 `add_header`，需要的头要在 location 里重写一遍；
+- ⚠️ 该 location 里**故意不下发** `X-Frame-Options`（否则跨站 iframe 嵌不了聊天窗），改用 CSP `frame-ancestors *`。
 
-## 历史搜索 / 访客档案 / 聊天记录导出（V1.5 批次 6）
+---
+
+## 四、客服头像
+
+后台「客服账号」tab 里，每个客服都能：
+
+- **上传 / 更换头像**（png / jpg / webp / gif，走 `POST /api/admin/upload`，需管理员登录）；
+- **移除头像**；
+- 勾选 / 取消「**显示客服头像**」。
+
+规则：
+
+- 关掉「显示客服头像」→ 工作台与访客侧**完全不渲染**任何头像；
+- 开着但没设头像 → 渲染昵称首字的圆形色块；
+- 头像地址存在 `lc_agents.avatar_url`（`lc_agents.show_avatar` 控制开关），老库由 `lib/migrations.ts` 自动补列。
+
+---
+
+## 五、中英双语
+
+- 语言存在 cookie `waachat_lang`；服务端按 **cookie → `Accept-Language` → 中文** 决定；
+- 工作台 / 后台 / 访客窗 / 安装向导右上角都有 `中文 / EN` 切换器，切换即时生效（不刷新页面）；
+- 翻译表在 `lib/i18n/dictionaries/*.ts`，**key 就是中文原文**：
+
+  ```ts
+  export const deskEn: Dictionary = {
+    '工作台': 'Desk',
+  };
+  ```
+
+  漏翻的文案会**原样显示中文**（不会出现 `desk.header.title` 这种 key 乱码）；
+- 服务端返回的中文错误文案也进同一张表（`lib/i18n/dictionaries/api.ts`），页面用 `tApi(msg)` 取译文。
+
+---
+
+## 六、历史搜索 / 访客档案 / 聊天记录导出（V1.5 批次 6）
 
 工作台（`/desk`）提供：
 
@@ -105,7 +222,7 @@ SMTP_FROM="WaaChat <notice@example.com>"
 SMTP_TLS_REJECT_UNAUTHORIZED=true   # 内网自签 relay 可设 false
 ```
 
-## 钉钉通知怎么送达客服
+## 七、钉钉通知怎么送达客服
 
 WaaChat 的钉钉通道用 **Stream 长连接**接收消息（客服在钉钉里 `@机器人 #单号 回复内容` 即可写回工作台），
 通知出口支持三种方式，可同时配置：

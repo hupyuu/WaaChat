@@ -75,6 +75,18 @@ export const COLUMN_MIGRATIONS: ColumnMigration[] = [
     column: 'note',
     ddl: "ADD COLUMN `note` VARCHAR(1000) NOT NULL DEFAULT '' AFTER `meta_json`",
   },
+  {
+    name: '20261214_agent_avatar_url',
+    table: 'lc_agents',
+    column: 'avatar_url',
+    ddl: "ADD COLUMN `avatar_url` VARCHAR(512) NOT NULL DEFAULT '' AFTER `is_active`",
+  },
+  {
+    name: '20261214_agent_show_avatar',
+    table: 'lc_agents',
+    column: 'show_avatar',
+    ddl: 'ADD COLUMN `show_avatar` TINYINT(1) NOT NULL DEFAULT 1 AFTER `avatar_url`',
+  },
 ];
 
 export const INDEX_MIGRATIONS: IndexMigration[] = [

@@ -16,7 +16,10 @@ export function getStorageRoot(): string {
   return process.env.STORAGE_ROOT || path.join(process.cwd(), 'data', 'uploads');
 }
 
-export async function saveUploadedFile(file: File): Promise<{
+export async function saveUploadedFile(
+  file: File,
+  options?: { allowedExts?: string[] },
+): Promise<{
   url: string;
   name: string;
   mime: string;
@@ -28,7 +31,8 @@ export async function saveUploadedFile(file: File): Promise<{
   }
   const origName = (file.name || 'upload.png').replace(/[^a-zA-Z0-9._\-\u4e00-\u9fa5]/g, '_');
   const ext = (origName.split('.').pop() || '').toLowerCase();
-  if (!ALLOWED_EXTS.has(ext)) {
+  const allowed = options?.allowedExts?.length ? new Set(options.allowedExts) : ALLOWED_EXTS;
+  if (!allowed.has(ext)) {
     throw new Error(`不支持的文件类型: .${ext || 'unknown'}`);
   }
   const now = new Date();

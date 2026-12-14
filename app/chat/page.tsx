@@ -3,7 +3,10 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { withBase } from '@/lib/base-path';
+import { useI18n } from '@/components/i18n-provider';
 import { EmojiPicker } from '@/components/emoji-picker';
+import { BrandLogo } from '@/components/brand-logo';
+import { AgentAvatar } from '@/components/agent-avatar';
 
 interface Attachment {
   url: string;
@@ -26,6 +29,10 @@ interface ChatMessage {
   /** V1.5 · 批次 5：编辑 / 撤回标记（撤回后 content 与 attachments 由服务端清空） */
   editedAt?: string | null;
   recalledAt?: string | null;
+  /** V1.6：客服头像 */
+  senderAvatarUrl?: string | null;
+  /** V1.6：该客服是否开启「显示头像」 */
+  senderShowAvatar?: boolean;
 }
 
 interface QueueInfo {
@@ -85,6 +92,7 @@ const CSAT_FACES: { score: number; emoji: string; label: string }[] = [
 ];
 
 function ChatInner() {
+  const { t, tApi, locale } = useI18n();
   const sp = useSearchParams();
   const siteKey = sp.get('site') || '';
   const token = sp.get('token') || '';
@@ -128,7 +136,7 @@ function ChatInner() {
     const onMessage = (e: MessageEvent) => {
       const d = e.data as { source?: string; type?: string; agentName?: string; message?: string } | null;
       if (!d || d.source !== 'waachat-host' || d.type !== 'greeting' || !d.message) return;
-      setGreeting((prev) => prev ?? { agentName: d.agentName || '客服', message: String(d.message) });
+      setGreeting((prev) => prev ?? { agentName: d.agentName || t('客服'), message: String(d.message) });
     };
     window.addEventListener('message', onMessage);
     try {
@@ -139,7 +147,7 @@ function ChatInner() {
       /* 跨域父窗口不可达时忽略 */
     }
     return () => window.removeEventListener('message', onMessage);
-  }, []);
+  }, [t]);
 
   /** Sneak peek：把「正在输入的内容」实时推给客服工作台 */
   const reportTyping = useCallback(
@@ -171,7 +179,7 @@ function ChatInner() {
   const initSession = useCallback(
     async (forceNew = false) => {
       if (!siteKey) {
-        setError('缺少 site 参数（例如 /chat?site=waayun）');
+        setError(t('缺少 site 参数（例如 /chat?site=waayun）'));
         return;
       }
       setError('');
@@ -190,7 +198,7 @@ function ChatInner() {
           }),
         });
         const json = (await res.json()) as { ok: boolean; data?: SessionData; error?: string };
-        if (!json.ok || !json.data) throw new Error(json.error || '连接客服失败');
+        if (!json.ok || !json.data) throw new Error(json.error ? tApi(json.error) : t('连接客服失败'));
         window.localStorage.setItem(storageKey, json.data.visitor.visitorToken);
         setSession(json.data);
         setMessages(json.data.messages || []);
@@ -204,10 +212,10 @@ function ChatInner() {
         setAgentTyping({});
         scrollToBottom();
       } catch (e) {
-        setError(e instanceof Error ? e.message : '连接客服失败');
+        setError(e instanceof Error ? e.message : t('连接客服失败'));
       }
     },
-    [siteKey, token, pageUrl, scrollToBottom],
+    [siteKey, token, pageUrl, scrollToBottom, t, tApi],
   );
 
   useEffect(() => {
@@ -300,7 +308,7 @@ function ChatInner() {
         setAgentTyping((prev) => {
           const next = { ...prev };
           if (p.isTyping === false) delete next[Number(p.agentId)];
-          else next[Number(p.agentId)] = { name: p.agentName || '客服', at: Date.now() };
+          else next[Number(p.agentId)] = { name: p.agentName || t('客服'), at: Date.now() };
           return next;
         });
       } catch {
@@ -313,7 +321,7 @@ function ChatInner() {
     });
 
     return () => es.close();
-  }, [session?.conversation.id, session?.visitor.visitorToken, isEmbed, scrollToBottom]);
+  }, [session?.conversation.id, session?.visitor.visitorToken, isEmbed, scrollToBottom, t]);
 
   /** V1.5 · 批次 3：排队中每 10 秒刷新一次位次（被自动分配 / 客服接单后横幅自动消失） */
   useEffect(() => {
@@ -394,7 +402,7 @@ function ChatInner() {
         };
         error?: string;
       };
-      if (!json.ok) throw new Error(json.error || '发送失败');
+      if (!json.ok) throw new Error(json.error ? tApi(json.error) : t('发送失败'));
       if (json.data && 'queue' in json.data) setQueue(json.data.queue ?? null);
       if (json.data?.ticket?.ticketNo) setOfflineTicketNo(json.data.ticket.ticketNo);
       if (json.data?.message) {
@@ -404,7 +412,7 @@ function ChatInner() {
       setText('');
       reportTyping('');
     } catch (e) {
-      setError(e instanceof Error ? e.message : '发送失败');
+      setError(e instanceof Error ? e.message : t('发送失败'));
     } finally {
       setSending(false);
     }
@@ -419,11 +427,11 @@ function ChatInner() {
     if (!session || offlineSubmitting) return;
     const content = offlineForm.content.trim();
     if (!content) {
-      setError('请填写留言内容');
+      setError(t('请填写留言内容'));
       return;
     }
     if (!offlineForm.email.trim() && !offlineForm.phone.trim()) {
-      setError('请填写手机号或邮箱，方便我们联系您');
+      setError(t('请填写手机号或邮箱，方便我们联系您'));
       return;
     }
     setOfflineSubmitting(true);
@@ -450,7 +458,7 @@ function ChatInner() {
         data?: { message?: ChatMessage; ticket?: { ticketNo: string } | null };
         error?: string;
       } | null;
-      if (!json?.ok) throw new Error(json?.error || '留言提交失败');
+      if (!json?.ok) throw new Error(json?.error ? tApi(json.error) : t('留言提交失败'));
       const m = json.data?.message;
       if (m) {
         setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
@@ -460,7 +468,7 @@ function ChatInner() {
       setOfflineForm({ name: '', email: '', phone: '', content: '' });
       setOfflineOpen(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : '留言提交失败');
+      setError(e instanceof Error ? e.message : t('留言提交失败'));
     } finally {
       setOfflineSubmitting(false);
     }
@@ -473,10 +481,10 @@ function ChatInner() {
       fd.append('file', file);
       const res = await fetch('/api/uploads', { method: 'POST', body: fd });
       const json = (await res.json()) as { ok: boolean; data?: Attachment; error?: string };
-      if (!json.ok || !json.data) throw new Error(json.error || '上传失败');
+      if (!json.ok || !json.data) throw new Error(json.error ? tApi(json.error) : t('上传失败'));
       await sendMessage('', [json.data]);
     } catch (e) {
-      setError(e instanceof Error ? e.message : '上传失败');
+      setError(e instanceof Error ? e.message : t('上传失败'));
     } finally {
       setUploading(false);
     }
@@ -495,12 +503,12 @@ function ChatInner() {
         body: JSON.stringify({ score: csatScore, comment: csatComment }),
       });
       const json = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
-      if (json && json.ok === false) throw new Error(json.error || '提交失败');
+      if (json && json.ok === false) throw new Error(json.error ? tApi(json.error) : t('提交失败'));
       setCsatDone(true);
       // 弹窗保持打开一小会儿显示「感谢」，随后自动收起
       setTimeout(() => setCsatOpen(false), 1500);
     } catch (e) {
-      setError(e instanceof Error ? e.message : '提交失败');
+      setError(e instanceof Error ? e.message : t('提交失败'));
     } finally {
       setCsatSubmitting(false);
     }
@@ -520,13 +528,13 @@ function ChatInner() {
         body: JSON.stringify({ action: 'recall' }),
       });
       const json = (await res.json()) as { ok: boolean; data?: { message: ChatMessage }; error?: string };
-      if (!json.ok) throw new Error(json.error || '撤回失败');
+      if (!json.ok) throw new Error(json.error ? tApi(json.error) : t('撤回失败'));
       if (json.data?.message) {
         const m = json.data.message;
         setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, ...m } : x)));
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : '撤回失败');
+      setError(e instanceof Error ? e.message : t('撤回失败'));
     } finally {
       recallingRef.current = null;
     }
@@ -553,12 +561,14 @@ function ChatInner() {
 
   /** 正在输入的客服名（同一客服只显示一次） */
   const typingNames = Array.from(new Set(Object.values(agentTyping).map((v) => v.name)));
+  /** 当前选中的满意度档位文案（CSAT_FACES 是模块级常量，译文在渲染处取） */
+  const csatLabel = CSAT_FACES.find((f) => f.score === csatScore)?.label;
 
   if (error && !session) {
     return (
       <div className="h-screen flex items-center justify-center p-6 bg-slate-50 text-center">
         <div className="bg-white rounded-xl border border-slate-200 p-6 max-w-sm">
-          <div className="text-red-600 font-medium mb-2">无法连接到客服</div>
+          <div className="text-red-600 font-medium mb-2">{t('无法连接到客服')}</div>
           <div className="text-xs text-slate-500">{error}</div>
         </div>
       </div>
@@ -573,12 +583,13 @@ function ChatInner() {
       >
         <div>
           <div className="font-semibold text-sm flex items-center gap-2">
-            <span>{session?.site.widgetConfig.title || '在线客服'}</span>
+            <BrandLogo size={20} className="rounded" />
+            <span>{session?.site.widgetConfig.title || t('在线客服')}</span>
             {session?.conversation.ticketNo && (
               <span className="text-[11px] bg-white/20 px-1.5 py-0.5 rounded">#{session.conversation.ticketNo}</span>
             )}
           </div>
-          <div className="text-xs text-white/85">{session?.site.widgetConfig.subtitle || '实时在线为您解答'}</div>
+          <div className="text-xs text-white/85">{session?.site.widgetConfig.subtitle || t('实时在线为您解答')}</div>
         </div>
         <div className="flex items-center gap-2">
           {session?.conversation.status === 'resolved' && (
@@ -586,14 +597,14 @@ function ChatInner() {
               onClick={() => void initSession(true)}
               className="text-xs bg-white/20 hover:bg-white/30 px-2.5 py-1 rounded-md"
             >
-              新对话
+              {t('新对话')}
             </button>
           )}
           {isEmbed && (
             <button
               onClick={() => window.parent.postMessage({ source: 'waachat', type: 'close' }, '*')}
               className="w-7 h-7 rounded-full hover:bg-white/20 flex items-center justify-center text-lg leading-none"
-              aria-label="关闭"
+              aria-label={t('关闭')}
             >
               ×
             </button>
@@ -605,8 +616,10 @@ function ChatInner() {
         <div className="px-4 py-2 bg-amber-50 border-b border-amber-200 text-xs text-amber-900 flex items-center gap-2 shrink-0">
           <span className="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
           <span>
-            正在为您排队，当前第 <b>{Math.max(1, queue.position)}</b> 位
-            {queue.waitingCount > 1 ? `（共 ${queue.waitingCount} 人在等待）` : ''}，客服接入后会第一时间回复您。
+            {t('正在为您排队，当前第')} <b>{Math.max(1, queue.position)}</b>{' '}
+            {t('位{note}，客服接入后会第一时间回复您。', {
+              note: queue.waitingCount > 1 ? t('（共 {n} 人在等待）', { n: queue.waitingCount }) : '',
+            })}
           </span>
         </div>
       )}
@@ -622,11 +635,11 @@ function ChatInner() {
             <div className="flex-1">
               <div>
                 {session.site.widgetConfig.offlineMessage ||
-                  '当前非工作时间，请留下您的问题与联系方式，我们会尽快回复。'}
+                  t('当前非工作时间，请留下您的问题与联系方式，我们会尽快回复。')}
               </div>
               <div className="text-[11px] text-slate-500 mt-0.5">
-                营业时间：{session.site.business.summary}
-                {session.site.business.nextOpenAt ? ` · 下次在线：${session.site.business.nextOpenAt}` : ''}
+                {t('营业时间：')}{session.site.business.summary}
+                {session.site.business.nextOpenAt ? ` · ${t('下次在线：')}${session.site.business.nextOpenAt}` : ''}
               </div>
             </div>
             <button
@@ -636,7 +649,7 @@ function ChatInner() {
               style={{ backgroundColor: primary }}
               data-testid="open-offline-form"
             >
-              留言
+              {t('留言')}
             </button>
           </div>
         </div>
@@ -654,7 +667,7 @@ function ChatInner() {
         {greeting && (
           <div className="flex flex-col items-start">
             <div className="text-[11px] text-slate-400 mb-1 px-1">
-              {greeting.agentName} · 自动问候
+              {greeting.agentName} · {t('自动问候')}
             </div>
             <div className="max-w-[82%] rounded-2xl rounded-tl-sm bg-white border border-slate-200 px-3.5 py-2.5 text-sm text-slate-800 shadow-xs whitespace-pre-wrap break-words">
               {greeting.message}
@@ -667,7 +680,7 @@ function ChatInner() {
             className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900"
             data-testid="offline-ticket"
           >
-            留言已收到，工单号 <b>#{offlineTicketNo}</b>。我们会在上班后尽快联系您。
+            {t('留言已收到，工单号')} <b>#{offlineTicketNo}</b>{t('。我们会在上班后尽快联系您。')}
           </div>
         )}
 
@@ -690,7 +703,9 @@ function ChatInner() {
             return (
               <div key={m.id} className="flex justify-center">
                 <div className="text-[11px] text-slate-400 italic px-3 py-1" data-testid="recalled-message">
-                  {mine ? '你撤回了一条消息' : `${m.senderName} 撤回了一条消息`}
+                  {mine
+                    ? t('你撤回了一条消息')
+                    : t('{name} 撤回了一条消息', { name: m.senderName })}
                 </div>
               </div>
             );
@@ -704,20 +719,32 @@ function ChatInner() {
             String(m.senderId ?? '') === String(session?.visitor.id ?? '');
 
           return (
-            <div key={m.id} className={`group flex flex-col ${isVisitor ? 'items-end' : 'items-start'}`}>
+            <div
+              key={m.id}
+              className={`group flex items-end gap-1.5 ${isVisitor ? 'flex-row-reverse' : ''}`}
+            >
+              {!isVisitor && (
+                <AgentAvatar
+                  name={m.senderName}
+                  url={m.senderAvatarUrl}
+                  show={m.senderShowAvatar !== false}
+                  size={26}
+                />
+              )}
+              <div className={`flex flex-col min-w-0 max-w-[82%] ${isVisitor ? 'items-end' : 'items-start'}`}>
               <div className="text-[11px] text-slate-400 mb-1 px-1 flex items-center gap-1">
                 <span>
-                  {isVisitor ? '我' : m.senderName} · {m.createdAt.slice(11, 16)}
+                  {isVisitor ? t('我') : m.senderName} · {m.createdAt.slice(11, 16)}
                 </span>
-                {m.editedAt && <span className="text-slate-400">（已编辑）</span>}
+                {m.editedAt && <span className="text-slate-400">{t('（已编辑）')}</span>}
                 {canRecall && (
                   <button
                     type="button"
-                    aria-label="撤回消息"
+                    aria-label={t('撤回消息')}
                     onClick={() => void recallMessage(m.id)}
                     className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity text-[11px] text-slate-400 hover:text-slate-600 underline"
                   >
-                    撤回
+                    {t('撤回')}
                   </button>
                 )}
               </div>
@@ -744,6 +771,7 @@ function ChatInner() {
                   </div>
                 ))}
               </div>
+              </div>
             </div>
           );
         })}
@@ -754,7 +782,7 @@ function ChatInner() {
       {/* V1.5 · 批次 5：客服「正在输入」提示（放在输入框上方，不占消息流） */}
       {typingNames.length > 0 && (
         <div className="px-4 py-1 text-[11px] text-slate-500 bg-white border-t border-slate-100" aria-live="polite">
-          {typingNames.join('、')} 正在输入…
+          {t('{names} 正在输入…', { names: typingNames.join(locale === 'en' ? ', ' : '、') })}
         </div>
       )}
 
@@ -781,19 +809,19 @@ function ChatInner() {
             disabled={uploading}
             onClick={() => fileRef.current?.click()}
             className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 text-sm shrink-0"
-            title="发送图片/文件"
+            title={t('发送图片/文件')}
           >
             {uploading ? '…' : '📎'}
           </button>
           <button
             type="button"
-            aria-label="表情"
+            aria-label={t('表情')}
             aria-expanded={showEmoji}
             onClick={() => setShowEmoji((v) => !v)}
             className={`p-2 rounded-lg text-sm shrink-0 ${
               showEmoji ? 'bg-slate-200 text-slate-700' : 'text-slate-500 hover:bg-slate-100'
             }`}
-            title="插入表情"
+            title={t('插入表情')}
           >
             😊
           </button>
@@ -801,7 +829,7 @@ function ChatInner() {
             ref={inputRef}
             rows={2}
             className="flex-1 resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            placeholder="输入消息，Enter 发送（支持粘贴截图）…"
+            placeholder={t('输入消息，Enter 发送（支持粘贴截图）…')}
             value={text}
             onChange={(e) => {
               setText(e.target.value);
@@ -829,7 +857,7 @@ function ChatInner() {
             className="px-4 py-2 rounded-xl text-white text-sm font-medium shrink-0 disabled:opacity-50"
             style={{ backgroundColor: primary }}
           >
-            发送
+            {t('发送')}
           </button>
         </div>
       </div>
@@ -840,18 +868,18 @@ function ChatInner() {
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="离线留言"
+          aria-label={t('离线留言')}
         >
           <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
-            <div className="text-sm font-semibold text-slate-800">给我们留言</div>
+            <div className="text-sm font-semibold text-slate-800">{t('给我们留言')}</div>
             <div className="text-xs text-slate-500 mt-1">
-              当前不在营业时间，留下问题与联系方式，客服上线后会第一时间联系您。
+              {t('当前不在营业时间，留下问题与联系方式，客服上线后会第一时间联系您。')}
             </div>
             <div className="mt-3 space-y-2">
               <textarea
                 rows={3}
                 maxLength={2000}
-                placeholder="请描述您的问题…"
+                placeholder={t('请描述您的问题…')}
                 value={offlineForm.content}
                 onChange={(e) => setOfflineForm((p) => ({ ...p, content: e.target.value }))}
                 className="w-full resize-none rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -860,7 +888,7 @@ function ChatInner() {
               <input
                 type="text"
                 maxLength={80}
-                placeholder="您的称呼（选填）"
+                placeholder={t('您的称呼（选填）')}
                 value={offlineForm.name}
                 onChange={(e) => setOfflineForm((p) => ({ ...p, name: e.target.value }))}
                 className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -869,7 +897,7 @@ function ChatInner() {
               <input
                 type="tel"
                 maxLength={48}
-                placeholder="手机号（手机号 / 邮箱二选一）"
+                placeholder={t('手机号（手机号 / 邮箱二选一）')}
                 value={offlineForm.phone}
                 onChange={(e) => setOfflineForm((p) => ({ ...p, phone: e.target.value }))}
                 className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -878,7 +906,7 @@ function ChatInner() {
               <input
                 type="email"
                 maxLength={128}
-                placeholder="邮箱（手机号 / 邮箱二选一）"
+                placeholder={t('邮箱（手机号 / 邮箱二选一）')}
                 value={offlineForm.email}
                 onChange={(e) => setOfflineForm((p) => ({ ...p, email: e.target.value }))}
                 className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -891,7 +919,7 @@ function ChatInner() {
                 onClick={() => setOfflineOpen(false)}
                 className="flex-1 py-2 text-xs text-slate-600 rounded-lg hover:bg-slate-100"
               >
-                取消
+                {t('取消')}
               </button>
               <button
                 type="button"
@@ -901,7 +929,7 @@ function ChatInner() {
                 style={{ backgroundColor: primary }}
                 data-testid="offline-submit"
               >
-                {offlineSubmitting ? '提交中…' : '提交留言'}
+                {offlineSubmitting ? t('提交中…') : t('提交留言')}
               </button>
             </div>
           </div>
@@ -914,25 +942,25 @@ function ChatInner() {
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="满意度评价"
+          aria-label={t('满意度评价')}
         >
           <div className="w-full max-w-xs rounded-2xl bg-white p-5 shadow-xl">
             {csatDone ? (
               <div className="py-4 text-center">
                 <div className="text-3xl mb-2">🎉</div>
-                <div className="text-sm font-medium text-slate-800">感谢您的评价</div>
-                <div className="text-xs text-slate-500 mt-1">我们会继续改进服务</div>
+                <div className="text-sm font-medium text-slate-800">{t('感谢您的评价')}</div>
+                <div className="text-xs text-slate-500 mt-1">{t('我们会继续改进服务')}</div>
               </div>
             ) : (
               <>
-                <div className="text-sm font-semibold text-slate-800 text-center">本次会话已结束</div>
-                <div className="text-xs text-slate-500 text-center mt-1">请为客服的服务打个分</div>
+                <div className="text-sm font-semibold text-slate-800 text-center">{t('本次会话已结束')}</div>
+                <div className="text-xs text-slate-500 text-center mt-1">{t('请为客服的服务打个分')}</div>
                 <div className="flex justify-center gap-2 my-4">
                   {CSAT_FACES.map((f) => (
                     <button
                       key={f.score}
                       type="button"
-                      aria-label={`评分 ${f.score} 分`}
+                      aria-label={t('评分 {n} 分', { n: f.score })}
                       aria-pressed={csatScore === f.score}
                       onClick={() => setCsatScore(f.score)}
                       className={`w-11 h-11 rounded-full text-2xl flex items-center justify-center transition-transform ${
@@ -946,12 +974,12 @@ function ChatInner() {
                   ))}
                 </div>
                 <div className="text-center text-xs text-amber-600 mb-3">
-                  {CSAT_FACES.find((f) => f.score === csatScore)?.label}
+                  {csatLabel ? t(csatLabel) : ''}
                 </div>
                 <textarea
                   rows={2}
                   className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg resize-none focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="可选：留下您的建议…"
+                  placeholder={t('可选：留下您的建议…')}
                   value={csatComment}
                   onChange={(e) => setCsatComment(e.target.value)}
                 />
@@ -964,7 +992,7 @@ function ChatInner() {
                     }}
                     className="flex-1 py-2 text-xs text-slate-500 rounded-lg hover:bg-slate-100"
                   >
-                    跳过
+                    {t('跳过')}
                   </button>
                   <button
                     type="button"
@@ -973,7 +1001,7 @@ function ChatInner() {
                     className="flex-1 py-2 text-xs text-white rounded-lg disabled:opacity-50"
                     style={{ backgroundColor: primary }}
                   >
-                    {csatSubmitting ? '提交中…' : '提交评价'}
+                    {csatSubmitting ? t('提交中…') : t('提交评价')}
                   </button>
                 </div>
               </>
@@ -986,8 +1014,9 @@ function ChatInner() {
 }
 
 export default function ChatPage() {
+  const { t } = useI18n();
   return (
-    <Suspense fallback={<div className="h-screen flex items-center justify-center text-sm text-slate-400">加载中…</div>}>
+    <Suspense fallback={<div className="h-screen flex items-center justify-center text-sm text-slate-400">{t('加载中…')}</div>}>
       <ChatInner />
     </Suspense>
   );

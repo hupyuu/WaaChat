@@ -5,6 +5,11 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { withBase } from '@/lib/base-path';
 import { EmojiPicker } from '@/components/emoji-picker';
+import { BrandLogo } from '@/components/brand-logo';
+import { AgentAvatar } from '@/components/agent-avatar';
+import { LanguageSwitcher } from '@/components/language-switcher';
+import { useI18n } from '@/components/i18n-provider';
+import type { TranslateParams } from '@/lib/i18n';
 import {
   getDesktopNotificationPermission,
   playNotificationBeep,
@@ -105,11 +110,25 @@ interface Message {
   editedAt: string | null;
   recalledAt: string | null;
   createdAt: string;
+  /** V1.6：客服头像 */
+  senderAvatarUrl?: string | null;
+  /** V1.6：该客服是否开启「显示头像」 */
+  senderShowAvatar?: boolean;
 }
 
 interface ContextSection {
   title: string;
-  items: Array<{ label: string; value: string; badge?: string }>;
+  /** 可选图片：显示在分组标题左侧 */
+  image?: string;
+  items: Array<{
+    label: string;
+    value: string;
+    badge?: string;
+    /** 可选图片（缩略图 / 圆形头像） */
+    image?: string;
+    imageShape?: 'circle' | 'rounded' | 'square';
+    href?: string;
+  }>;
 }
 
 interface CannedResponse {
@@ -130,13 +149,16 @@ const SOURCE_LABEL: Record<string, string> = {
   slack: 'Slack',
 };
 
-function formatDuration(sec: number): string {
-  if (!sec || sec < 0) return '刚刚';
-  if (sec < 60) return `${sec} 秒`;
+/** 翻译函数签名（与 `useI18n()` 的 `t` 一致） */
+type TranslateFn = (key: string, params?: TranslateParams) => string;
+
+function formatDuration(sec: number, t: TranslateFn): string {
+  if (!sec || sec < 0) return t('刚刚');
+  if (sec < 60) return t('{sec} 秒', { sec });
   const m = Math.floor(sec / 60);
-  if (m < 60) return `${m} 分钟`;
+  if (m < 60) return t('{m} 分钟', { m });
   const h = Math.floor(m / 60);
-  return `${h} 小时 ${m % 60} 分`;
+  return t('{h} 小时 {m} 分', { h, m: m % 60 });
 }
 
 // ------------------------------------------------------------------
@@ -283,8 +305,8 @@ function highlightText(text: string, keyword: string): React.ReactNode {
   return parts.length ? parts : text;
 }
 
-function senderRoleLabel(senderType: 'visitor' | 'agent' | 'system'): string {
-  return senderType === 'visitor' ? '访客' : senderType === 'agent' ? '客服' : '系统';
+function senderRoleLabel(senderType: 'visitor' | 'agent' | 'system', t: TranslateFn): string {
+  return senderType === 'visitor' ? t('访客') : senderType === 'agent' ? t('客服') : t('系统');
 }
 
 /** 从 Content-Disposition 里取文件名（优先 filename*=UTF-8''…） */
@@ -329,6 +351,7 @@ interface HistorySearchPanelProps {
 }
 
 function HistorySearchPanel({ sites, onClose, onOpenConversation }: HistorySearchPanelProps) {
+  const { t, tApi } = useI18n();
   const [keyword, setKeyword] = useState('');
   const [siteId, setSiteId] = useState('');
   const [status, setStatus] = useState<string>('all');
@@ -359,7 +382,7 @@ function HistorySearchPanel({ sites, onClose, onOpenConversation }: HistorySearc
       const res = await fetch(withBase(`/api/desk/search?${qs.toString()}`));
       const json = (await res.json()) as { ok: boolean; data?: SearchResponse; error?: string };
       if (!res.ok || !json.ok || !json.data) {
-        setError(json.error || '搜索失败，请稍后重试');
+        setError(json.error ? tApi(json.error) : t('搜索失败，请稍后重试'));
         setResult(null);
         setSearched(true);
         return;
@@ -367,27 +390,27 @@ function HistorySearchPanel({ sites, onClose, onOpenConversation }: HistorySearc
       setResult(json.data);
       setSearched(true);
     } catch {
-      setError('搜索失败，请稍后重试');
+      setError(t('搜索失败，请稍后重试'));
       setResult(null);
       setSearched(true);
     } finally {
       setLoading(false);
     }
-  }, [keyword, siteId, status, assigned, from, to, internal]);
+  }, [keyword, siteId, status, assigned, from, to, internal, t, tApi]);
 
   return (
     <div className="fixed inset-0 z-50 flex">
       <div className="fixed inset-0 bg-slate-900/40" onClick={onClose} />
       <div
         role="dialog"
-        aria-label="历史搜索"
+        aria-label={t('历史搜索')}
         className="relative z-10 h-full w-96 max-w-full bg-white shadow-xl flex flex-col"
       >
         <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
-          <div className="font-semibold text-sm text-slate-900">历史搜索</div>
+          <div className="font-semibold text-sm text-slate-900">{t('历史搜索')}</div>
           <button
             type="button"
-            aria-label="关闭搜索"
+            aria-label={t('关闭搜索')}
             onClick={onClose}
             className="px-2 py-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
           >
@@ -397,9 +420,9 @@ function HistorySearchPanel({ sites, onClose, onOpenConversation }: HistorySearc
 
         <div className="p-3 border-b border-slate-200 space-y-2 shrink-0">
           <input
-            aria-label="搜索关键词"
+            aria-label={t('搜索关键词')}
             className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5"
-            placeholder="搜索聊天内容 / 工单号 / 访客"
+            placeholder={t('搜索聊天内容 / 工单号 / 访客')}
             value={keyword}
             autoFocus
             onChange={(e) => setKeyword(e.target.value)}
@@ -412,12 +435,12 @@ function HistorySearchPanel({ sites, onClose, onOpenConversation }: HistorySearc
           />
           <div className="flex gap-2">
             <select
-              aria-label="搜索站点"
+              aria-label={t('搜索站点')}
               value={siteId}
               onChange={(e) => setSiteId(e.target.value)}
               className="flex-1 text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-50"
             >
-              <option value="">全部站点</option>
+              <option value="">{t('全部站点')}</option>
               {sites.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
@@ -425,40 +448,40 @@ function HistorySearchPanel({ sites, onClose, onOpenConversation }: HistorySearc
               ))}
             </select>
             <select
-              aria-label="搜索状态"
+              aria-label={t('搜索状态')}
               value={status}
               onChange={(e) => setStatus(e.target.value)}
               className="text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-50"
             >
-              <option value="all">全部</option>
-              <option value="open">进行中</option>
-              <option value="queued">排队中</option>
-              <option value="active">接待中</option>
-              <option value="resolved">已解决</option>
-              <option value="offline">离线留言</option>
+              <option value="all">{t('全部')}</option>
+              <option value="open">{t('进行中')}</option>
+              <option value="queued">{t('排队中')}</option>
+              <option value="active">{t('接待中')}</option>
+              <option value="resolved">{t('已解决')}</option>
+              <option value="offline">{t('离线留言')}</option>
             </select>
           </div>
           <div className="flex gap-2">
             <select
-              aria-label="搜索归属"
+              aria-label={t('搜索归属')}
               value={assigned}
               onChange={(e) => setAssigned(e.target.value)}
               className="text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-50"
             >
-              <option value="all">全部</option>
-              <option value="mine">我负责的</option>
-              <option value="unassigned">未分配</option>
+              <option value="all">{t('全部')}</option>
+              <option value="mine">{t('我负责的')}</option>
+              <option value="unassigned">{t('未分配')}</option>
             </select>
             <input
               type="date"
-              aria-label="搜索起始日期"
+              aria-label={t('搜索起始日期')}
               value={from}
               onChange={(e) => setFrom(e.target.value)}
               className="flex-1 text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-50"
             />
             <input
               type="date"
-              aria-label="搜索结束日期"
+              aria-label={t('搜索结束日期')}
               value={to}
               onChange={(e) => setTo(e.target.value)}
               className="flex-1 text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-50"
@@ -468,23 +491,23 @@ function HistorySearchPanel({ sites, onClose, onOpenConversation }: HistorySearc
             <label className="flex items-center gap-1.5 text-xs text-slate-600">
               <input
                 type="checkbox"
-                aria-label="搜索包含内部备注"
+                aria-label={t('搜索包含内部备注')}
                 checked={internal}
                 onChange={(e) => setInternal(e.target.checked)}
               />
-              包含内部备注
+              {t('包含内部备注')}
             </label>
             <button
               type="button"
-              aria-label="开始搜索"
+              aria-label={t('开始搜索')}
               onClick={() => void runSearch()}
               disabled={loading}
               className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs hover:bg-blue-700 disabled:opacity-50"
             >
-              {loading ? '搜索中…' : '搜索'}
+              {loading ? t('搜索中…') : t('搜索')}
             </button>
           </div>
-          <div className="text-[11px] text-slate-400">留空日期 = 默认最近 90 天</div>
+          <div className="text-[11px] text-slate-400">{t('留空日期 = 默认最近 90 天')}</div>
           {error && (
             <div className="text-xs px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700">{error}</div>
           )}
@@ -492,17 +515,23 @@ function HistorySearchPanel({ sites, onClose, onOpenConversation }: HistorySearc
 
         <div className="flex-1 overflow-y-auto">
           {!searched && !loading && (
-            <div className="p-8 text-center text-xs text-slate-400">输入关键词后回车或点「搜索」开始查找历史会话</div>
+            <div className="p-8 text-center text-xs text-slate-400">
+              {t('输入关键词后回车或点「搜索」开始查找历史会话')}
+            </div>
           )}
           {searched && result && (
             <>
               <div className="px-3 py-2 text-[11px] text-slate-500 bg-slate-50 border-b border-slate-100">
-                共 {result.total} 个会话（{result.from} ~ {result.to}）
-                {result.truncated && <span className="text-amber-600 ml-1">结果较多，仅显示部分</span>}
+                {t('共 {total} 个会话（{from} ~ {to}）', {
+                  total: result.total,
+                  from: result.from,
+                  to: result.to,
+                })}
+                {result.truncated && <span className="text-amber-600 ml-1">{t('结果较多，仅显示部分')}</span>}
               </div>
               {result.results.length === 0 && (
                 <div data-testid="search-empty" className="p-8 text-center text-xs text-slate-400">
-                  没有找到匹配的会话
+                  {t('没有找到匹配的会话')}
                 </div>
               )}
               <div className="divide-y divide-slate-100">
@@ -531,21 +560,23 @@ function HistorySearchPanel({ sites, onClose, onOpenConversation }: HistorySearc
                             r.status === 'resolved' ? 'bg-slate-100 text-slate-500' : 'bg-emerald-50 text-emerald-700'
                           }`}
                         >
-                          {CONV_STATUS_LABEL[r.status] || r.status}
+                          {t(CONV_STATUS_LABEL[r.status] || r.status)}
                         </span>
                       </div>
                       <span className="text-[11px] text-slate-400 shrink-0">{String(r.lastMessageAt || '').slice(5, 16)}</span>
                     </div>
                     <div className="text-xs text-slate-600 truncate">
-                      {r.visitorName || '匿名访客'}
-                      {r.visitorEmail ? ` · ${r.visitorEmail}` : ''} · {r.assignedAgentName || '未认领'}
+                      {r.visitorName || t('匿名访客')}
+                      {r.visitorEmail ? ` · ${r.visitorEmail}` : ''} · {r.assignedAgentName || t('未认领')}
                     </div>
                     <div className="mt-1 flex items-center gap-1.5 text-[11px]">
                       {r.matchCount > 0 && (
-                        <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700">命中 {r.matchCount} 条</span>
+                        <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700">
+                          {t('命中 {count} 条', { count: r.matchCount })}
+                        </span>
                       )}
                       {r.matchType === 'conversation' && (
-                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">匹配工单号/访客</span>
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{t('匹配工单号/访客')}</span>
                       )}
                     </div>
                     {r.matches.slice(0, 3).map((m) => (
@@ -560,7 +591,7 @@ function HistorySearchPanel({ sites, onClose, onOpenConversation }: HistorySearc
                       >
                         <div className="flex items-center gap-1.5 text-[11px] text-slate-400 mb-0.5">
                           <span>
-                            {senderRoleLabel(m.senderType)}
+                            {senderRoleLabel(m.senderType, t)}
                             {m.senderName ? ` · ${m.senderName}` : ''}
                           </span>
                           <span>{String(m.createdAt || '').slice(5, 16)}</span>
@@ -569,7 +600,7 @@ function HistorySearchPanel({ sites, onClose, onOpenConversation }: HistorySearc
                               data-testid="search-internal-badge"
                               className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[10px]"
                             >
-                              内部
+                              {t('内部')}
                             </span>
                           )}
                         </div>
@@ -650,12 +681,12 @@ const TICKET_SOURCE_LABEL: Record<string, string> = {
   channel: '渠道',
 };
 
-function ticketAgeText(minutes: number): string {
-  if (!minutes || minutes < 1) return '刚刚';
-  if (minutes < 60) return `${minutes} 分钟`;
+function ticketAgeText(minutes: number, t: TranslateFn): string {
+  if (!minutes || minutes < 1) return t('刚刚');
+  if (minutes < 60) return t('{minutes} 分钟', { minutes });
   const h = Math.floor(minutes / 60);
-  if (h < 24) return `${h} 小时`;
-  return `${Math.floor(h / 24)} 天`;
+  if (h < 24) return t('{h} 小时', { h });
+  return t('{days} 天', { days: Math.floor(h / 24) });
 }
 
 interface TicketsPanelProps {
@@ -668,6 +699,7 @@ interface TicketsPanelProps {
 }
 
 function TicketsPanel({ sites, agents, onClose, onOpenConversation, initialTicketId }: TicketsPanelProps) {
+  const { t, tApi } = useI18n();
   const [siteId, setSiteId] = useState('');
   const [status, setStatus] = useState<string>('all');
   const [assigned, setAssigned] = useState<string>('all');
@@ -685,6 +717,14 @@ function TicketsPanel({ sites, agents, onClose, onOpenConversation, initialTicke
   const [noteSaving, setNoteSaving] = useState(false);
   const [patching, setPatching] = useState(false);
   const [notice, setNotice] = useState('');
+
+  /**
+   * 工单列表的 map 回调参数叫 `t`（覆盖了翻译函数 `t`），
+   * 所以这里先在组件作用域准备好译文，列表里直接用。
+   */
+  const ticketStatusText = (s: TicketStatus) => t(TICKET_STATUS_LABEL[s]);
+  const ticketAgeLabel = (minutes: number) => ticketAgeText(minutes, t);
+  const unassignedText = t('未指派');
 
   useDialogBehavior(true, onClose);
 
@@ -704,18 +744,18 @@ function TicketsPanel({ sites, agents, onClose, onOpenConversation, initialTicke
         error?: string;
       };
       if (!res.ok || !json.ok || !json.data) {
-        setError(json.error || '加载工单失败');
+        setError(json.error ? tApi(json.error) : t('加载工单失败'));
         setTickets([]);
         return;
       }
       setTickets(json.data.tickets);
       setCounts(json.data.counts || {});
     } catch {
-      setError('加载工单失败');
+      setError(t('加载工单失败'));
     } finally {
       setLoading(false);
     }
-  }, [siteId, status, assigned]);
+  }, [siteId, status, assigned, t, tApi]);
 
   useEffect(() => {
     void loadList();
@@ -732,7 +772,7 @@ function TicketsPanel({ sites, agents, onClose, onOpenConversation, initialTicke
         error?: string;
       };
       if (!res.ok || !json.ok || !json.data) {
-        setDetailError(json.error || '加载工单详情失败');
+        setDetailError(json.error ? tApi(json.error) : t('加载工单详情失败'));
         setDetail(null);
         setNotes([]);
         return;
@@ -740,11 +780,11 @@ function TicketsPanel({ sites, agents, onClose, onOpenConversation, initialTicke
       setDetail(json.data.ticket);
       setNotes(json.data.notes || []);
     } catch {
-      setDetailError('加载工单详情失败');
+      setDetailError(t('加载工单详情失败'));
     } finally {
       setDetailLoading(false);
     }
-  }, []);
+  }, [t, tApi]);
 
   useEffect(() => {
     if (selectedId) void loadDetail(selectedId);
@@ -762,15 +802,15 @@ function TicketsPanel({ sites, agents, onClose, onOpenConversation, initialTicke
       });
       const json = (await res.json()) as { ok: boolean; data?: { ticket: TicketItem }; error?: string };
       if (!res.ok || !json.ok || !json.data) {
-        setDetailError(json.error || '更新工单失败');
+        setDetailError(json.error ? tApi(json.error) : t('更新工单失败'));
         return;
       }
       setDetail(json.data.ticket);
       setDetailError('');
-      setNotice('已保存');
+      setNotice(t('已保存'));
       void loadList();
     } catch {
-      setDetailError('更新工单失败');
+      setDetailError(t('更新工单失败'));
     } finally {
       setPatching(false);
     }
@@ -789,29 +829,29 @@ function TicketsPanel({ sites, agents, onClose, onOpenConversation, initialTicke
       });
       const json = (await res.json()) as { ok: boolean; data?: { notes: TicketNote[] }; error?: string };
       if (!res.ok || !json.ok || !json.data) {
-        setDetailError(json.error || '备注写入失败');
+        setDetailError(json.error ? tApi(json.error) : t('备注写入失败'));
         return;
       }
       setNotes(json.data.notes || []);
       setNoteText('');
       setDetailError('');
     } catch {
-      setDetailError('备注写入失败');
+      setDetailError(t('备注写入失败'));
     } finally {
       setNoteSaving(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="工单">
+    <div className="fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label={t('工单')}>
       <div className="fixed inset-0 bg-slate-900/40" onClick={onClose} />
       <div className="relative ml-auto z-10 w-full max-w-4xl bg-white h-full shadow-2xl flex flex-col">
         <div className="px-5 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
-          <div className="font-semibold text-sm text-slate-900">工单（离线留言）</div>
+          <div className="font-semibold text-sm text-slate-900">{t('工单（离线留言）')}</div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="关闭工单面板"
+            aria-label={t('关闭工单面板')}
             className="text-slate-400 hover:text-slate-700 text-lg leading-none"
           >
             ×
@@ -823,9 +863,9 @@ function TicketsPanel({ sites, agents, onClose, onOpenConversation, initialTicke
             value={siteId}
             onChange={(e) => setSiteId(e.target.value)}
             className="border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
-            aria-label="工单站点筛选"
+            aria-label={t('工单站点筛选')}
           >
-            <option value="">全部站点</option>
+            <option value="">{t('全部站点')}</option>
             {sites.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
@@ -836,12 +876,12 @@ function TicketsPanel({ sites, agents, onClose, onOpenConversation, initialTicke
             value={status}
             onChange={(e) => setStatus(e.target.value)}
             className="border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
-            aria-label="工单状态筛选"
+            aria-label={t('工单状态筛选')}
           >
-            <option value="all">全部状态</option>
+            <option value="all">{t('全部状态')}</option>
             {(['open', 'processing', 'resolved', 'closed'] as const).map((s) => (
               <option key={s} value={s}>
-                {TICKET_STATUS_LABEL[s]}
+                {t(TICKET_STATUS_LABEL[s])}
               </option>
             ))}
           </select>
@@ -849,24 +889,24 @@ function TicketsPanel({ sites, agents, onClose, onOpenConversation, initialTicke
             value={assigned}
             onChange={(e) => setAssigned(e.target.value)}
             className="border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
-            aria-label="工单归属筛选"
+            aria-label={t('工单归属筛选')}
           >
-            <option value="all">全部</option>
-            <option value="mine">我负责的</option>
-            <option value="unassigned">未指派</option>
+            <option value="all">{t('全部')}</option>
+            <option value="mine">{t('我负责的')}</option>
+            <option value="unassigned">{t('未指派')}</option>
           </select>
           <div className="flex items-center gap-1.5 text-[11px] text-slate-500 ml-auto">
-            <span data-testid="ticket-count-all">全部 {counts.all ?? 0}</span>
+            <span data-testid="ticket-count-all">{t('全部 {count}', { count: counts.all ?? 0 })}</span>
             <span>·</span>
-            <span data-testid="ticket-count-open">待处理 {counts.open ?? 0}</span>
+            <span data-testid="ticket-count-open">{t('待处理 {count}', { count: counts.open ?? 0 })}</span>
             <span>·</span>
-            <span>处理中 {counts.processing ?? 0}</span>
+            <span>{t('处理中 {count}', { count: counts.processing ?? 0 })}</span>
             <button
               type="button"
               onClick={() => void loadList()}
               className="ml-2 px-2 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600"
             >
-              刷新
+              {t('刷新')}
             </button>
           </div>
         </div>
@@ -875,9 +915,9 @@ function TicketsPanel({ sites, agents, onClose, onOpenConversation, initialTicke
 
         <div className="flex-1 flex min-h-0">
           <div className="w-80 border-r border-slate-200 overflow-y-auto shrink-0 divide-y divide-slate-100">
-            {loading && <div className="p-4 text-xs text-slate-400">加载中…</div>}
+            {loading && <div className="p-4 text-xs text-slate-400">{t('加载中…')}</div>}
             {!loading && tickets.length === 0 && (
-              <div className="p-6 text-xs text-slate-400 text-center">暂无工单</div>
+              <div className="p-6 text-xs text-slate-400 text-center">{t('暂无工单')}</div>
             )}
             {tickets.map((t) => (
               <button
@@ -900,24 +940,24 @@ function TicketsPanel({ sites, agents, onClose, onOpenConversation, initialTicke
                           : 'bg-slate-100 text-slate-500'
                     }`}
                   >
-                    {TICKET_STATUS_LABEL[t.status]}
+                    {ticketStatusText(t.status)}
                   </span>
                 </div>
                 <div className="text-xs text-slate-800 truncate mt-1">{t.subject || t.content}</div>
                 <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-1.5">
                   <span className="truncate">{t.siteName}</span>
                   <span>·</span>
-                  <span className="truncate">{t.assignedAgentName || '未指派'}</span>
+                  <span className="truncate">{t.assignedAgentName || unassignedText}</span>
                   <span>·</span>
-                  <span className="shrink-0">{ticketAgeText(t.ageMinutes)}</span>
+                  <span className="shrink-0">{ticketAgeLabel(t.ageMinutes)}</span>
                 </div>
               </button>
             ))}
           </div>
 
           <div className="flex-1 overflow-y-auto p-5 min-w-0">
-            {!selectedId && <div className="text-xs text-slate-400">从左侧选择一个工单查看详情</div>}
-            {selectedId && detailLoading && <div className="text-xs text-slate-400">加载中…</div>}
+            {!selectedId && <div className="text-xs text-slate-400">{t('从左侧选择一个工单查看详情')}</div>}
+            {selectedId && detailLoading && <div className="text-xs text-slate-400">{t('加载中…')}</div>}
             {selectedId && detailError && <div className="text-xs text-red-600 mb-3">{detailError}</div>}
             {detail && (
               <div className="space-y-4">
@@ -925,13 +965,16 @@ function TicketsPanel({ sites, agents, onClose, onOpenConversation, initialTicke
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-mono text-slate-500">#{detail.ticketNo}</span>
                     <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
-                      {TICKET_SOURCE_LABEL[detail.source] || detail.source}
+                      {t(TICKET_SOURCE_LABEL[detail.source] || detail.source)}
                     </span>
                     {notice && <span className="text-[11px] text-emerald-600">{notice}</span>}
                   </div>
                   <div className="text-sm font-semibold text-slate-900 mt-1">{detail.subject}</div>
                   <div className="text-[11px] text-slate-400 mt-1">
-                    创建于 {detail.createdAt} · 站点 {detail.siteName}
+                    {t('创建于 {createdAt} · 站点 {siteName}', {
+                      createdAt: detail.createdAt,
+                      siteName: detail.siteName,
+                    })}
                   </div>
                 </div>
 
@@ -941,12 +984,14 @@ function TicketsPanel({ sites, agents, onClose, onOpenConversation, initialTicke
 
                 <div className="text-xs text-slate-600 space-y-1">
                   <div>
-                    联系人：{detail.contactName || detail.visitorName || '—'}
+                    {t('联系人：{contact}', {
+                      contact: detail.contactName || detail.visitorName || '—',
+                    })}
                     {detail.contactPhone ? ` · ${detail.contactPhone}` : ''}
                     {detail.contactEmail ? ` · ${detail.contactEmail}` : ''}
                   </div>
                   <div>
-                    关联会话：
+                    {t('关联会话：')}
                     <button
                       type="button"
                       onClick={() => {
@@ -959,46 +1004,46 @@ function TicketsPanel({ sites, agents, onClose, onOpenConversation, initialTicke
                       #{detail.conversationTicketNo}
                     </button>
                   </div>
-                  {detail.lastReplyAt && <div>最后回复：{detail.lastReplyAt}</div>}
+                  {detail.lastReplyAt && <div>{t('最后回复：{time}', { time: detail.lastReplyAt })}</div>}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                   <div>
-                    <label className="block text-[11px] text-slate-500 mb-1">状态</label>
+                    <label className="block text-[11px] text-slate-500 mb-1">{t('状态')}</label>
                     <select
                       value={detail.status}
                       disabled={patching}
                       onChange={(e) => void patch({ status: e.target.value })}
                       className="w-full border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
-                      aria-label="工单状态"
+                      aria-label={t('工单状态')}
                       data-testid="ticket-status-select"
                     >
                       {(['open', 'processing', 'resolved', 'closed'] as const).map((s) => (
                         <option key={s} value={s}>
-                          {TICKET_STATUS_LABEL[s]}
+                          {t(TICKET_STATUS_LABEL[s])}
                         </option>
                       ))}
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[11px] text-slate-500 mb-1">优先级</label>
+                    <label className="block text-[11px] text-slate-500 mb-1">{t('优先级')}</label>
                     <select
                       value={detail.priority}
                       disabled={patching}
                       onChange={(e) => void patch({ priority: e.target.value })}
                       className="w-full border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
-                      aria-label="工单优先级"
+                      aria-label={t('工单优先级')}
                       data-testid="ticket-priority-select"
                     >
                       {(['low', 'normal', 'high'] as const).map((p) => (
                         <option key={p} value={p}>
-                          {TICKET_PRIORITY_LABEL[p]}
+                          {t(TICKET_PRIORITY_LABEL[p])}
                         </option>
                       ))}
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[11px] text-slate-500 mb-1">负责人</label>
+                    <label className="block text-[11px] text-slate-500 mb-1">{t('负责人')}</label>
                     <select
                       value={detail.assignedAgentId ?? ''}
                       disabled={patching}
@@ -1006,10 +1051,10 @@ function TicketsPanel({ sites, agents, onClose, onOpenConversation, initialTicke
                         void patch({ assignedAgentId: e.target.value ? Number(e.target.value) : null })
                       }
                       className="w-full border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
-                      aria-label="工单负责人"
+                      aria-label={t('工单负责人')}
                       data-testid="ticket-assignee-select"
                     >
-                      <option value="">未指派</option>
+                      <option value="">{t('未指派')}</option>
                       {agents.map((a) => (
                         <option key={a.id} value={a.id}>
                           {a.displayName}
@@ -1020,13 +1065,13 @@ function TicketsPanel({ sites, agents, onClose, onOpenConversation, initialTicke
                 </div>
 
                 <div>
-                  <div className="text-xs font-medium text-slate-700 mb-2">跟进备注（仅内部可见）</div>
+                  <div className="text-xs font-medium text-slate-700 mb-2">{t('跟进备注（仅内部可见）')}</div>
                   <div className="space-y-2">
-                    {notes.length === 0 && <div className="text-[11px] text-slate-400">还没有备注</div>}
+                    {notes.length === 0 && <div className="text-[11px] text-slate-400">{t('还没有备注')}</div>}
                     {notes.map((n) => (
                       <div key={n.id} className="rounded-lg border border-slate-200 px-3 py-2 text-xs">
                         <div className="text-[11px] text-slate-400 mb-1">
-                          {n.agentName || '客服'} · {n.createdAt}
+                          {n.agentName || t('客服')} · {n.createdAt}
                         </div>
                         <div className="text-slate-800 whitespace-pre-wrap break-words">{n.content}</div>
                       </div>
@@ -1042,7 +1087,7 @@ function TicketsPanel({ sites, agents, onClose, onOpenConversation, initialTicke
                           void addNote();
                         }
                       }}
-                      placeholder="添加备注，回车提交"
+                      placeholder={t('添加备注，回车提交')}
                       className="flex-1 border border-slate-200 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
                       data-testid="ticket-note-input"
                     />
@@ -1053,7 +1098,7 @@ function TicketsPanel({ sites, agents, onClose, onOpenConversation, initialTicke
                       className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs disabled:opacity-50"
                       data-testid="ticket-note-submit"
                     >
-                      添加
+                      {t('添加')}
                     </button>
                   </div>
                 </div>
@@ -1073,6 +1118,7 @@ interface VisitorProfileDrawerProps {
 }
 
 function VisitorProfileDrawer({ visitorId, onClose, onOpenConversation }: VisitorProfileDrawerProps) {
+  const { t, tApi } = useI18n();
   const [profile, setProfile] = useState<VisitorProfileData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -1106,13 +1152,13 @@ function VisitorProfileDrawer({ visitorId, onClose, onOpenConversation }: Visito
         const json = (await res.json()) as { ok: boolean; data?: VisitorProfileData; error?: string };
         if (cancelled) return;
         if (!res.ok || !json.ok || !json.data) {
-          setError(json.error || '加载访客档案失败');
+          setError(json.error ? tApi(json.error) : t('加载访客档案失败'));
           setProfile(null);
           return;
         }
         applyProfile(json.data);
       } catch {
-        if (!cancelled) setError('加载访客档案失败');
+        if (!cancelled) setError(t('加载访客档案失败'));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -1120,7 +1166,7 @@ function VisitorProfileDrawer({ visitorId, onClose, onOpenConversation }: Visito
     return () => {
       cancelled = true;
     };
-  }, [visitorId, applyProfile]);
+  }, [visitorId, applyProfile, t, tApi]);
 
   const save = useCallback(async () => {
     if (!profile || saving) return;
@@ -1131,7 +1177,7 @@ function VisitorProfileDrawer({ visitorId, onClose, onOpenConversation }: Visito
     if (form.phone !== v.phone) patch.phone = form.phone;
     if (form.note !== v.note) patch.note = form.note;
     if (Object.keys(patch).length === 0) {
-      setSaveError('没有需要更新的字段');
+      setSaveError(t('没有需要更新的字段'));
       setSaveNotice('');
       return;
     }
@@ -1146,33 +1192,33 @@ function VisitorProfileDrawer({ visitorId, onClose, onOpenConversation }: Visito
       });
       const json = (await res.json()) as { ok: boolean; data?: VisitorProfileData; error?: string };
       if (!res.ok || !json.ok || !json.data) {
-        setSaveError(json.error || '保存失败');
+        setSaveError(json.error ? tApi(json.error) : t('保存失败'));
         return;
       }
       applyProfile(json.data);
-      setSaveNotice('已保存');
+      setSaveNotice(t('已保存'));
     } catch {
-      setSaveError('保存失败，请稍后重试');
+      setSaveError(t('保存失败，请稍后重试'));
     } finally {
       setSaving(false);
     }
-  }, [profile, saving, form, visitorId, applyProfile]);
+  }, [profile, saving, form, visitorId, applyProfile, t, tApi]);
 
   const stats = profile?.stats;
   const statCards: Array<{ key: string; label: string; value: string }> = stats
     ? [
-        { key: 'conversationCount', label: '会话数', value: String(stats.conversationCount) },
-        { key: 'openCount', label: '未结束', value: String(stats.openCount) },
-        { key: 'resolvedCount', label: '已解决', value: String(stats.resolvedCount) },
-        { key: 'visitorMessages', label: '访客消息数', value: String(stats.visitorMessages) },
-        { key: 'agentMessages', label: '客服消息数', value: String(stats.agentMessages) },
+        { key: 'conversationCount', label: t('会话数'), value: String(stats.conversationCount) },
+        { key: 'openCount', label: t('未结束'), value: String(stats.openCount) },
+        { key: 'resolvedCount', label: t('已解决'), value: String(stats.resolvedCount) },
+        { key: 'visitorMessages', label: t('访客消息数'), value: String(stats.visitorMessages) },
+        { key: 'agentMessages', label: t('客服消息数'), value: String(stats.agentMessages) },
         {
           key: 'csatAvg',
-          label: '满意度',
+          label: t('满意度'),
           value: stats.csatAvg === null || stats.csatAvg === undefined ? '—' : Number(stats.csatAvg).toFixed(1),
         },
-        { key: 'sessionCount', label: '访问次数', value: String(stats.sessionCount) },
-        { key: 'pageviewCount', label: '浏览页数', value: String(stats.pageviewCount) },
+        { key: 'sessionCount', label: t('访问次数'), value: String(stats.sessionCount) },
+        { key: 'pageviewCount', label: t('浏览页数'), value: String(stats.pageviewCount) },
       ]
     : [];
 
@@ -1183,14 +1229,14 @@ function VisitorProfileDrawer({ visitorId, onClose, onOpenConversation }: Visito
       <div className="fixed inset-0 bg-slate-900/40" onClick={onClose} />
       <div
         role="dialog"
-        aria-label="访客档案"
+        aria-label={t('访客档案')}
         className="relative z-10 h-full w-[440px] max-w-full bg-white shadow-xl flex flex-col"
       >
         <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
-          <div className="font-semibold text-sm text-slate-900">访客档案</div>
+          <div className="font-semibold text-sm text-slate-900">{t('访客档案')}</div>
           <button
             type="button"
-            aria-label="关闭访客档案"
+            aria-label={t('关闭访客档案')}
             onClick={onClose}
             className="px-2 py-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
           >
@@ -1199,7 +1245,7 @@ function VisitorProfileDrawer({ visitorId, onClose, onOpenConversation }: Visito
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-5">
-          {loading && <div className="text-xs text-slate-400">加载中…</div>}
+          {loading && <div className="text-xs text-slate-400">{t('加载中…')}</div>}
           {error && (
             <div className="text-xs px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700">{error}</div>
           )}
@@ -1209,12 +1255,12 @@ function VisitorProfileDrawer({ visitorId, onClose, onOpenConversation }: Visito
               {/* 头部 */}
               <div className="flex items-center gap-3">
                 <div className="w-11 h-11 rounded-full bg-blue-600 text-white flex items-center justify-center font-semibold text-base shrink-0">
-                  {(profile.visitor.name || '访').slice(0, 1).toUpperCase()}
+                  {(profile.visitor.name || t('访')).slice(0, 1).toUpperCase()}
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-sm text-slate-900 truncate">
-                      {profile.visitor.name || '匿名访客'}
+                      {profile.visitor.name || t('匿名访客')}
                     </span>
                     <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 shrink-0">
                       <span
@@ -1222,7 +1268,7 @@ function VisitorProfileDrawer({ visitorId, onClose, onOpenConversation }: Visito
                           profile.visitor.isOnline ? 'bg-emerald-500' : 'bg-slate-300'
                         }`}
                       />
-                      {profile.visitor.isOnline ? '在线' : '离线'}
+                      {profile.visitor.isOnline ? t('在线') : t('离线')}
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-400 truncate">
@@ -1232,7 +1278,7 @@ function VisitorProfileDrawer({ visitorId, onClose, onOpenConversation }: Visito
                     >
                       {profile.visitor.siteName}
                     </span>
-                    访客 ID {profile.visitor.id}
+                    {t('访客 ID {id}', { id: profile.visitor.id })}
                     {profile.visitor.externalUserId ? ` · UID ${profile.visitor.externalUserId}` : ''}
                   </div>
                 </div>
@@ -1240,35 +1286,35 @@ function VisitorProfileDrawer({ visitorId, onClose, onOpenConversation }: Visito
 
               {/* 可编辑资料 */}
               <div>
-                <h3 className="text-xs font-semibold text-slate-400 uppercase mb-2">资料</h3>
+                <h3 className="text-xs font-semibold text-slate-400 uppercase mb-2">{t('资料')}</h3>
                 <div className="space-y-2 bg-slate-50 rounded-xl p-3 border border-slate-100">
                   <input
-                    aria-label="访客姓名"
+                    aria-label={t('访客姓名')}
                     value={form.name}
                     onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-                    placeholder="访客姓名"
+                    placeholder={t('访客姓名')}
                     className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white"
                   />
                   <input
-                    aria-label="访客邮箱"
+                    aria-label={t('访客邮箱')}
                     value={form.email}
                     onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
-                    placeholder="邮箱"
+                    placeholder={t('邮箱')}
                     className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white"
                   />
                   <input
-                    aria-label="访客手机"
+                    aria-label={t('访客手机')}
                     value={form.phone}
                     onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
-                    placeholder="手机"
+                    placeholder={t('手机')}
                     className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white"
                   />
                   <textarea
-                    aria-label="访客备注"
+                    aria-label={t('访客备注')}
                     rows={3}
                     value={form.note}
                     onChange={(e) => setForm((p) => ({ ...p, note: e.target.value }))}
-                    placeholder="备注（仅客服可见）"
+                    placeholder={t('备注（仅客服可见）')}
                     className="w-full resize-none text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white"
                   />
                   <div className="flex items-center justify-between gap-2">
@@ -1278,12 +1324,12 @@ function VisitorProfileDrawer({ visitorId, onClose, onOpenConversation }: Visito
                     </div>
                     <button
                       type="button"
-                      aria-label="保存访客资料"
+                      aria-label={t('保存访客资料')}
                       onClick={() => void save()}
                       disabled={saving}
                       className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs hover:bg-blue-700 disabled:opacity-50"
                     >
-                      {saving ? '保存中…' : '保存'}
+                      {saving ? t('保存中…') : t('保存')}
                     </button>
                   </div>
                 </div>
@@ -1291,7 +1337,7 @@ function VisitorProfileDrawer({ visitorId, onClose, onOpenConversation }: Visito
 
               {/* 统计卡片 */}
               <div>
-                <h3 className="text-xs font-semibold text-slate-400 uppercase mb-2">统计</h3>
+                <h3 className="text-xs font-semibold text-slate-400 uppercase mb-2">{t('统计')}</h3>
                 <div className="grid grid-cols-2 gap-2">
                   {statCards.map((s) => (
                     <div
@@ -1308,9 +1354,9 @@ function VisitorProfileDrawer({ visitorId, onClose, onOpenConversation }: Visito
 
               {/* 历史会话 */}
               <div>
-                <h3 className="text-xs font-semibold text-slate-400 uppercase mb-2">历史会话</h3>
+                <h3 className="text-xs font-semibold text-slate-400 uppercase mb-2">{t('历史会话')}</h3>
                 {profile.conversations.length === 0 && (
-                  <div className="text-xs text-slate-400">暂无历史会话</div>
+                  <div className="text-xs text-slate-400">{t('暂无历史会话')}</div>
                 )}
                 <div className="divide-y divide-slate-100 rounded-xl border border-slate-100">
                   {profile.conversations.map((c) => (
@@ -1330,12 +1376,14 @@ function VisitorProfileDrawer({ visitorId, onClose, onOpenConversation }: Visito
                               c.status === 'resolved' ? 'bg-slate-100 text-slate-500' : 'bg-emerald-50 text-emerald-700'
                             }`}
                           >
-                            {CONV_STATUS_LABEL[c.status] || c.status}
+                            {t(CONV_STATUS_LABEL[c.status] || c.status)}
                           </span>
                         </div>
                         <span className="text-[11px] text-slate-400 shrink-0">{String(c.lastMessageAt || '').slice(5, 16)}</span>
                       </div>
-                      <div className="text-xs text-slate-500 truncate mt-0.5">{c.lastMessagePreview || '(尚无消息)'}</div>
+                      <div className="text-xs text-slate-500 truncate mt-0.5">
+                        {c.lastMessagePreview || t('(尚无消息)')}
+                      </div>
                     </button>
                   ))}
                 </div>
@@ -1343,26 +1391,30 @@ function VisitorProfileDrawer({ visitorId, onClose, onOpenConversation }: Visito
 
               {/* 最近访问 */}
               <div>
-                <h3 className="text-xs font-semibold text-slate-400 uppercase mb-2">最近访问</h3>
-                {profile.sessions.length === 0 && <div className="text-xs text-slate-400">暂无访问记录</div>}
+                <h3 className="text-xs font-semibold text-slate-400 uppercase mb-2">{t('最近访问')}</h3>
+                {profile.sessions.length === 0 && <div className="text-xs text-slate-400">{t('暂无访问记录')}</div>}
                 <div className="space-y-1.5">
                   {profile.sessions.map((s) => (
                     <div key={s.sessionKey} className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-slate-700 truncate">
-                          {s.device === 'mobile' ? '📱' : s.device === 'tablet' ? '📲' : '💻'} {s.browser || '未知浏览器'} ·{' '}
-                          {s.os || '未知系统'}
+                          {s.device === 'mobile' ? '📱' : s.device === 'tablet' ? '📲' : '💻'}{' '}
+                          {s.browser || t('未知浏览器')} · {s.os || t('未知系统')}
                         </span>
                         <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 shrink-0">
                           <span className={`w-2 h-2 rounded-full ${s.isOnline ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-                          {s.isOnline ? '在线' : '离线'}
+                          {s.isOnline ? t('在线') : t('离线')}
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-500 truncate mt-0.5" title={s.referrer}>
-                        来源页：{s.referrer || '—'}
+                        {t('来源页：{url}', { url: s.referrer || '—' })}
                       </div>
                       <div className="text-[11px] text-slate-400 mt-0.5">
-                        IP {s.ip || '—'} · 开始 {String(s.startedAt || '').slice(5, 16)} · 停留 {formatDuration(s.onlineSeconds)}
+                        {t('IP {ip} · 开始 {time} · 停留 {duration}', {
+                          ip: s.ip || '—',
+                          time: String(s.startedAt || '').slice(5, 16),
+                          duration: formatDuration(s.onlineSeconds, t),
+                        })}
                       </div>
                     </div>
                   ))}
@@ -1371,8 +1423,8 @@ function VisitorProfileDrawer({ visitorId, onClose, onOpenConversation }: Visito
 
               {/* 浏览轨迹（最新在上） */}
               <div>
-                <h3 className="text-xs font-semibold text-slate-400 uppercase mb-2">浏览轨迹</h3>
-                {pageviews.length === 0 && <div className="text-xs text-slate-400">暂无浏览轨迹</div>}
+                <h3 className="text-xs font-semibold text-slate-400 uppercase mb-2">{t('浏览轨迹')}</h3>
+                {pageviews.length === 0 && <div className="text-xs text-slate-400">{t('暂无浏览轨迹')}</div>}
                 <ol className="space-y-1 border-l-2 border-slate-200 pl-2">
                   {pageviews.map((p, i) => (
                     <li key={`${p.at}-${i}`} className="text-[11px] text-slate-500" title={p.url}>
@@ -1398,6 +1450,7 @@ interface ExportDialogProps {
 }
 
 function ExportDialog({ conversationId, ticketNo, onClose }: ExportDialogProps) {
+  const { t, tApi } = useI18n();
   const [mail, setMail] = useState<MailStatus | null>(null);
   const [format, setFormat] = useState<'txt' | 'csv' | 'html'>('txt');
   const [internal, setInternal] = useState(false);
@@ -1437,7 +1490,7 @@ function ExportDialog({ conversationId, ticketNo, onClose }: ExportDialogProps) 
       );
       if (!res.ok) {
         const json = (await res.json().catch(() => ({}))) as { error?: string };
-        setDownloadError(json.error || '导出失败');
+        setDownloadError(json.error ? tApi(json.error) : t('导出失败'));
         return;
       }
       const blob = await res.blob();
@@ -1452,11 +1505,11 @@ function ExportDialog({ conversationId, ticketNo, onClose }: ExportDialogProps) 
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch {
-      setDownloadError('导出失败，请稍后重试');
+      setDownloadError(t('导出失败，请稍后重试'));
     } finally {
       setDownloading(false);
     }
-  }, [conversationId, format, internal, ticketNo, downloading]);
+  }, [conversationId, format, internal, ticketNo, downloading, t, tApi]);
 
   const sendEmail = useCallback(async () => {
     if (sending) return;
@@ -1480,16 +1533,16 @@ function ExportDialog({ conversationId, ticketNo, onClose }: ExportDialogProps) 
         error?: string;
       };
       if (!res.ok || !json.ok) {
-        setSendError(json.error || '邮件发送失败');
+        setSendError(json.error ? tApi(json.error) : t('邮件发送失败'));
         return;
       }
-      setSendNotice(`已发送至 ${(json.data?.to ?? [to]).join('、')}`);
+      setSendNotice(t('已发送至 {emails}', { emails: (json.data?.to ?? [to]).join('、') }));
     } catch {
-      setSendError('邮件发送失败，请稍后重试');
+      setSendError(t('邮件发送失败，请稍后重试'));
     } finally {
       setSending(false);
     }
-  }, [conversationId, format, internal, note, sending, to]);
+  }, [conversationId, format, internal, note, sending, to, t, tApi]);
 
   const mailConfigured = mail?.configured === true;
 
@@ -1498,14 +1551,14 @@ function ExportDialog({ conversationId, ticketNo, onClose }: ExportDialogProps) 
       <div className="fixed inset-0 bg-slate-900/40" onClick={onClose} />
       <div
         role="dialog"
-        aria-label="导出聊天记录"
+        aria-label={t('导出聊天记录')}
         className="relative z-10 w-[460px] max-w-full rounded-2xl bg-white shadow-xl border border-slate-200 overflow-hidden"
       >
         <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-          <div className="font-semibold text-sm text-slate-900">导出聊天记录</div>
+          <div className="font-semibold text-sm text-slate-900">{t('导出聊天记录')}</div>
           <button
             type="button"
-            aria-label="关闭导出"
+            aria-label={t('关闭导出')}
             onClick={onClose}
             className="px-2 py-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
           >
@@ -1517,34 +1570,34 @@ function ExportDialog({ conversationId, ticketNo, onClose }: ExportDialogProps) 
           <div className="space-y-2">
             <div className="flex items-center gap-2">
               <select
-                aria-label="导出格式"
+                aria-label={t('导出格式')}
                 value={format}
                 onChange={(e) => setFormat(e.target.value as 'txt' | 'csv' | 'html')}
                 className="text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-50"
               >
-                <option value="txt">文本（txt）</option>
-                <option value="csv">表格（csv）</option>
-                <option value="html">网页（html）</option>
+                <option value="txt">{t('文本（txt）')}</option>
+                <option value="csv">{t('表格（csv）')}</option>
+                <option value="html">{t('网页（html）')}</option>
               </select>
               <button
                 type="button"
-                aria-label="下载聊天记录"
+                aria-label={t('下载聊天记录')}
                 onClick={() => void download()}
                 disabled={downloading}
                 className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs hover:bg-blue-700 disabled:opacity-50"
               >
-                {downloading ? '下载中…' : '下载'}
+                {downloading ? t('下载中…') : t('下载')}
               </button>
             </div>
             <label className="flex items-center gap-1.5 text-xs text-slate-600">
               <input
                 type="checkbox"
-                aria-label="包含内部备注"
+                aria-label={t('包含内部备注')}
                 checked={internal}
                 onChange={(e) => setInternal(e.target.checked)}
               />
-              包含内部备注
-              <span className="text-[11px] text-slate-400">默认不含内部备注，可放心发给客户</span>
+              {t('包含内部备注')}
+              <span className="text-[11px] text-slate-400">{t('默认不含内部备注，可放心发给客户')}</span>
             </label>
             {downloadError && (
               <div className="text-xs px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700">
@@ -1554,20 +1607,20 @@ function ExportDialog({ conversationId, ticketNo, onClose }: ExportDialogProps) 
           </div>
 
           <div className="border-t border-slate-200 pt-3 space-y-2">
-            <div className="text-xs font-semibold text-slate-500">邮件发送</div>
+            <div className="text-xs font-semibold text-slate-500">{t('邮件发送')}</div>
             <input
-              aria-label="收件邮箱"
+              aria-label={t('收件邮箱')}
               value={to}
               onChange={(e) => setTo(e.target.value)}
-              placeholder="收件邮箱，多个用逗号分隔"
+              placeholder={t('收件邮箱，多个用逗号分隔')}
               className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5"
             />
             <textarea
-              aria-label="邮件附言"
+              aria-label={t('邮件附言')}
               rows={2}
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="附言（可选）"
+              placeholder={t('附言（可选）')}
               className="w-full resize-none text-xs border border-slate-200 rounded-lg px-2.5 py-1.5"
             />
             {mail && !mail.configured && (
@@ -1575,7 +1628,7 @@ function ExportDialog({ conversationId, ticketNo, onClose }: ExportDialogProps) 
                 data-testid="mail-unconfigured"
                 className="text-xs px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800"
               >
-                邮件服务未配置
+                {t('邮件服务未配置')}
               </div>
             )}
             <div className="flex items-center justify-between gap-2">
@@ -1585,12 +1638,12 @@ function ExportDialog({ conversationId, ticketNo, onClose }: ExportDialogProps) 
               </div>
               <button
                 type="button"
-                aria-label="发送邮件"
+                aria-label={t('发送邮件')}
                 onClick={() => void sendEmail()}
                 disabled={sending || !mailConfigured}
                 className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs hover:bg-blue-700 disabled:opacity-50"
               >
-                {sending ? '发送中…' : '发送邮件'}
+                {sending ? t('发送中…') : t('发送邮件')}
               </button>
             </div>
           </div>
@@ -1601,11 +1654,19 @@ function ExportDialog({ conversationId, ticketNo, onClose }: ExportDialogProps) 
 }
 
 function DeskInner() {
+  const { t, tApi } = useI18n();
   const router = useRouter();
   const sp = useSearchParams();
   const initialConvId = Number(sp.get('c') || 0) || null;
 
-  const [me, setMe] = useState<{ id: number; displayName: string; role: string; status: string } | null>(null);
+  const [me, setMe] = useState<{
+    id: number;
+    displayName: string;
+    role: string;
+    status: string;
+    avatarUrl?: string;
+    showAvatar?: boolean;
+  } | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [sites, setSites] = useState<SiteOption[]>([]);
   const [allTags, setAllTags] = useState<Tag[]>([]);
@@ -1691,20 +1752,20 @@ function DeskInner() {
         error?: string;
       };
       if (!res.ok || !json.ok || !json.data) {
-        setNotice(json.error || '转工单失败');
+        setNotice(json.error ? tApi(json.error) : t('转工单失败'));
         return;
       }
       setNotice(
         json.data.created
-          ? `已创建工单 #${json.data.ticket.ticketNo}`
-          : `该会话已有工单 #${json.data.ticket.ticketNo}`,
+          ? t('已创建工单 #{ticketNo}', { ticketNo: json.data.ticket.ticketNo })
+          : t('该会话已有工单 #{ticketNo}', { ticketNo: json.data.ticket.ticketNo }),
       );
       setTicketsFocusId(json.data.ticket.id);
       setTicketsOpen(true);
     } catch {
-      setNotice('转工单失败');
+      setNotice(t('转工单失败'));
     }
-  }, [activeConv]);
+  }, [activeConv, t, tApi]);
   /** 打开某个会话（复用 `?c=<会话id>` 机制） */
   const openConversation = useCallback(
     (conversationId: number) => {
@@ -1774,9 +1835,12 @@ function DeskInner() {
       setAllTags(json.data.tags);
       setAgents(json.data.agents);
       const totalUnread = json.data.conversations.reduce((acc, c) => acc + c.unreadAgentCount, 0);
-      document.title = totalUnread > 0 ? `(${totalUnread}) WaaChat 工作台` : 'WaaChat 工作台';
+      document.title =
+        totalUnread > 0
+          ? t('({count}) WaaChat 工作台', { count: totalUnread })
+          : t('WaaChat 工作台');
     }
-  }, [siteFilter, statusFilter, assignedFilter, search, router]);
+  }, [siteFilter, statusFilter, assignedFilter, search, router, t]);
 
   const loadDetail = useCallback(async (convId: number) => {
     const [detailRes, ctxRes] = await Promise.all([
@@ -1905,7 +1969,7 @@ function DeskInner() {
               const known =
                 conversationsRef.current.find((c) => c.id === convId) ??
                 (activeConvRef.current && activeConvRef.current.id === convId ? activeConvRef.current : null);
-              const visitorName = known?.visitorName || incoming.senderName || '访客';
+              const visitorName = known?.visitorName || incoming.senderName || t('访客');
               const ticketNo = known?.ticketNo || parsed.payload?.ticketNo || '';
               showDesktopNotification(`${visitorName} · #${ticketNo}`, (incoming.content || '').slice(0, 80));
             }
@@ -1980,7 +2044,7 @@ function DeskInner() {
         if (!convId || !p || typeof p.agentId !== 'number') return;
         const agentId = p.agentId;
         if (meRef.current && agentId === meRef.current.id) return;
-        const name = p.agentName || '客服';
+        const name = p.agentName || t('客服');
 
         if (p.isTyping === false) {
           setAgentTypingByConv((prev) => {
@@ -2222,13 +2286,13 @@ function DeskInner() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
-    const json = (await res.json().catch(() => ({ ok: false, error: '操作失败' }))) as {
+    const json = (await res.json().catch(() => ({ ok: false, error: t('操作失败') }))) as {
       ok: boolean;
       data?: { message?: Message };
       error?: string;
     };
     if (!json.ok || !json.data?.message) {
-      showNotice(json.error || '操作失败');
+      showNotice(json.error ? tApi(json.error) : t('操作失败'));
       return null;
     }
     const updated = json.data.message;
@@ -2263,13 +2327,13 @@ function DeskInner() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ agentId }),
     });
-    const json = (await res.json().catch(() => ({ ok: false, error: '邀请失败' }))) as {
+    const json = (await res.json().catch(() => ({ ok: false, error: t('邀请失败') }))) as {
       ok: boolean;
       data?: { participants?: Participant[]; added?: boolean };
       error?: string;
     };
     if (!json.ok) {
-      showNotice(json.error || '邀请失败');
+      showNotice(json.error ? tApi(json.error) : t('邀请失败'));
       return;
     }
     const participants = json.data?.participants;
@@ -2293,13 +2357,13 @@ function DeskInner() {
     const res = await fetch(`/api/desk/conversations/${selectedId}/participants?agentId=${agentId}`, {
       method: 'DELETE',
     });
-    const json = (await res.json().catch(() => ({ ok: false, error: '移出协作人失败' }))) as {
+    const json = (await res.json().catch(() => ({ ok: false, error: t('移出协作人失败') }))) as {
       ok: boolean;
       data?: { participants?: Participant[]; removed?: boolean };
       error?: string;
     };
     if (!json.ok) {
-      showNotice(json.error || '移出协作人失败');
+      showNotice(json.error ? tApi(json.error) : t('移出协作人失败'));
       return;
     }
     const participants = json.data?.participants;
@@ -2338,7 +2402,7 @@ function DeskInner() {
     const json = (await res.json().catch(() => ({ ok: false }))) as { ok: boolean; error?: string };
     if (!json.ok) {
       // V1.5 · 批次 3：接待量已满 / 会话刚被别人接走
-      showNotice(json.error || '接单失败');
+      showNotice(json.error ? tApi(json.error) : t('接单失败'));
       void loadList();
       return;
     }
@@ -2420,15 +2484,15 @@ function DeskInner() {
       <header className="h-13 bg-slate-900 text-white px-4 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2 font-bold text-sm">
-            <span className="w-7 h-7 rounded-lg bg-blue-500 flex items-center justify-center">W</span>
-            <span>WaaChat 工作台</span>
+            <BrandLogo size={28} />
+            <span>{t('WaaChat 工作台')}</span>
           </div>
           <span
             className={`text-[11px] px-2 py-0.5 rounded-full ${
               sseConnected ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
             }`}
           >
-            {sseConnected ? '● 实时已连接' : '○ 重连中…'}
+            {sseConnected ? t('● 实时已连接') : t('○ 重连中…')}
           </span>
         </div>
         <div className="flex items-center gap-3 text-xs">
@@ -2444,9 +2508,9 @@ function DeskInner() {
                   ? 'bg-rose-500/20 text-rose-200 border-rose-400/30'
                   : 'bg-slate-800 text-slate-300 border-slate-700'
               }`}
-              title="当前接待中的会话数 / 接待上限"
+              title={t('当前接待中的会话数 / 接待上限')}
             >
-              接待中 {myLoad.openCount}/{myLoad.maxConcurrentChats}
+              {t('接待中 {open}/{max}', { open: myLoad.openCount, max: myLoad.maxConcurrentChats })}
             </span>
           )}
           {me && (
@@ -2455,44 +2519,55 @@ function DeskInner() {
               onChange={(e) => void updateMyStatus(e.target.value)}
               className="bg-slate-800 border border-slate-700 rounded-md px-2 py-1 text-xs text-white"
             >
-              <option value="online">🟢 在线</option>
-              <option value="away">🟡 暂离</option>
-              <option value="offline">⚫ 离线</option>
+              <option value="online">{t('🟢 在线')}</option>
+              <option value="away">{t('🟡 暂离')}</option>
+              <option value="offline">{t('⚫ 离线')}</option>
             </select>
           )}
           {/* V1.5 · 批次 5：提示音 / 桌面通知 */}
           <button
             type="button"
-            aria-label="消息提示音"
+            aria-label={t('消息提示音')}
             aria-pressed={soundOn}
             onClick={toggleSound}
-            title={soundOn ? '新访客消息会响提示音（点击关闭）' : '提示音已关闭（点击开启）'}
+            title={soundOn ? t('新访客消息会响提示音（点击关闭）') : t('提示音已关闭（点击开启）')}
             className={`px-2 py-1 rounded-md border ${
               soundOn
                 ? 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
                 : 'bg-slate-800/50 text-slate-500 border-slate-700 hover:bg-slate-700'
             }`}
           >
-            {soundOn ? '🔔 提示音：开' : '🔕 提示音：关'}
+            {soundOn ? t('🔔 提示音：开') : t('🔕 提示音：关')}
           </button>
           {desktopPerm !== null && desktopPerm !== 'granted' && (
             <button
               type="button"
-              aria-label="开启桌面通知"
+              aria-label={t('开启桌面通知')}
               onClick={() => void askDesktopNotification()}
-              title="浏览器授权后，访客消息会在后台弹出桌面通知"
+              title={t('浏览器授权后，访客消息会在后台弹出桌面通知')}
               className="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200"
             >
-              开启桌面通知
+              {t('开启桌面通知')}
             </button>
           )}
-          <span className="text-slate-300">{me?.displayName}</span>
+          <span className="flex items-center gap-1.5 text-slate-300">
+            {me && (
+              <AgentAvatar
+                name={me.displayName}
+                url={me.avatarUrl}
+                show={me.showAvatar !== false}
+                size={24}
+              />
+            )}
+            {me?.displayName}
+          </span>
+          <LanguageSwitcher variant="dark" />
           {(me?.role === 'owner' || me?.role === 'admin') && (
             <Link
               href="/admin"
               className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700"
             >
-              独立后台配置
+              {t('独立后台配置')}
             </Link>
           )}
           <button
@@ -2502,7 +2577,7 @@ function DeskInner() {
             }}
             className="text-slate-400 hover:text-white"
           >
-            退出
+            {t('退出')}
           </button>
         </div>
       </header>
@@ -2520,7 +2595,7 @@ function DeskInner() {
                   : 'border-transparent text-slate-500 hover:text-slate-700'
               }`}
             >
-              会话 ({conversations.length})
+              {t('会话 ({count})', { count: conversations.length })}
             </button>
             <button
               onClick={() => setLeftTab('visitors')}
@@ -2530,7 +2605,7 @@ function DeskInner() {
                   : 'border-transparent text-slate-500 hover:text-slate-700'
               }`}
             >
-              在线访客 ({visitors.length})
+              {t('在线访客 ({count})', { count: visitors.length })}
             </button>
           </div>
 
@@ -2540,16 +2615,16 @@ function DeskInner() {
           <div className="px-3 pt-3 shrink-0 flex gap-2">
             <button
               type="button"
-              aria-label="历史搜索"
+              aria-label={t('历史搜索')}
               onClick={() => setSearchOpen(true)}
               className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-700 hover:bg-slate-100 flex items-center justify-center gap-1.5"
             >
               <span aria-hidden="true">🔍</span>
-              历史搜索
+              {t('历史搜索')}
             </button>
             <button
               type="button"
-              aria-label="工单"
+              aria-label={t('工单')}
               onClick={() => {
                 setTicketsFocusId(null);
                 setTicketsOpen(true);
@@ -2558,7 +2633,7 @@ function DeskInner() {
               data-testid="open-tickets"
             >
               <span aria-hidden="true">🗂️</span>
-              工单
+              {t('工单')}
             </button>
           </div>
           <div className="p-3 border-b border-slate-200 space-y-2">
@@ -2568,7 +2643,7 @@ function DeskInner() {
                 onChange={(e) => setSiteFilter(e.target.value)}
                 className="flex-1 text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-50"
               >
-                <option value="">全部站点 ({sites.length})</option>
+                <option value="">{t('全部站点 ({count})', { count: sites.length })}</option>
                 {sites.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
@@ -2580,9 +2655,9 @@ function DeskInner() {
                 onChange={(e) => setStatusFilter(e.target.value as 'open' | 'resolved' | 'all')}
                 className="text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-50"
               >
-                <option value="open">进行中</option>
-                <option value="resolved">已解决</option>
-                <option value="all">全部</option>
+                <option value="open">{t('进行中')}</option>
+                <option value="resolved">{t('已解决')}</option>
+                <option value="all">{t('全部')}</option>
               </select>
             </div>
             <div className="flex gap-1 bg-slate-100 p-0.5 rounded-lg text-xs">
@@ -2600,13 +2675,13 @@ function DeskInner() {
                     assignedFilter === k ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600'
                   }`}
                 >
-                  {label}
+                  {t(label)}
                 </button>
               ))}
             </div>
             <input
               className="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5"
-              placeholder="搜索单号 / 访客 / 消息…"
+              placeholder={t('搜索单号 / 访客 / 消息…')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -2614,7 +2689,7 @@ function DeskInner() {
 
           <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
             {conversations.length === 0 && (
-              <div className="p-8 text-center text-xs text-slate-400">暂无符合条件的会话</div>
+              <div className="p-8 text-center text-xs text-slate-400">{t('暂无符合条件的会话')}</div>
             )}
             {conversations.map((c) => {
               const selected = c.id === selectedId;
@@ -2643,11 +2718,11 @@ function DeskInner() {
                     )}
                   </div>
                   <div className="text-xs text-slate-500 truncate mb-1">
-                    {c.lastMessagePreview || '(尚无消息)'}
+                    {c.lastMessagePreview || t('(尚无消息)')}
                   </div>
                   <div className="flex items-center justify-between text-[11px] text-slate-400">
                     <span>
-                      #{c.ticketNo} · {c.assignedAgentName || '未认领'}
+                      #{c.ticketNo} · {c.assignedAgentName || t('未认领')}
                     </span>
                     <span>{c.lastMessageAt.slice(5, 16)}</span>
                   </div>
@@ -2662,8 +2737,8 @@ function DeskInner() {
             <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
               {visitors.length === 0 && (
                 <div className="p-8 text-center text-xs text-slate-400">
-                  当前没有在线访客
-                  <div className="mt-1 text-[11px]">访客打开网站后约 20 秒内会出现在这里</div>
+                  {t('当前没有在线访客')}
+                  <div className="mt-1 text-[11px]">{t('访客打开网站后约 20 秒内会出现在这里')}</div>
                 </div>
               )}
               {visitors.map((v) => {
@@ -2680,22 +2755,22 @@ function DeskInner() {
                           {v.siteName}
                         </span>
                         <span className="font-medium text-sm text-slate-900 truncate">
-                          {v.name || '匿名访客'}
+                          {v.name || t('匿名访客')}
                         </span>
                       </div>
-                      <span className="text-[11px] text-slate-400 shrink-0">{formatDuration(v.onlineSeconds)}</span>
+                      <span className="text-[11px] text-slate-400 shrink-0">{formatDuration(v.onlineSeconds, t)}</span>
                     </div>
 
                     <div className="text-xs text-slate-500 truncate">
                       {v.device === 'mobile' ? '📱' : v.device === 'tablet' ? '📲' : '💻'}{' '}
-                      {v.browser || '未知浏览器'} · {v.os || '未知系统'}
-                      {v.tabs > 1 ? ` · ${v.tabs} 个标签页` : ''}
+                      {v.browser || t('未知浏览器')} · {v.os || t('未知系统')}
+                      {v.tabs > 1 ? ` · ${t('{tabs} 个标签页', { tabs: v.tabs })}` : ''}
                       {v.externalUserId ? ` · UID ${v.externalUserId}` : ''}
                     </div>
 
                     {v.pageUrl && (
                       <div className="text-xs text-slate-600 truncate mt-0.5" title={v.pageUrl}>
-                        正在看：
+                        {t('正在看：')}
                         <a href={v.pageUrl} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">
                           {v.pageTitle || v.pageUrl}
                         </a>
@@ -2703,13 +2778,13 @@ function DeskInner() {
                     )}
                     {v.referrer && (
                       <div className="text-[11px] text-slate-400 truncate" title={v.referrer}>
-                        来源：{v.referrer}
+                        {t('来源：{referrer}', { referrer: v.referrer })}
                       </div>
                     )}
 
                     {peek && (
                       <div className="mt-1.5 px-2 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                        <span className="font-semibold">正在输入：</span>
+                        <span className="font-semibold">{t('正在输入：')}</span>
                         <span className="break-words">{peek}</span>
                       </div>
                     )}
@@ -2717,8 +2792,15 @@ function DeskInner() {
                     {v.openConversationId && (
                       <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
                         <span>
-                          会话 #{v.openTicketNo}（
-                          {v.openStatus === 'active' ? '接待中' : v.openStatus === 'queued' ? '排队中' : '留言中'}）
+                          {t('会话 #{ticketNo}（{status}）', {
+                            ticketNo: v.openTicketNo,
+                            status:
+                              v.openStatus === 'active'
+                                ? t('接待中')
+                                : v.openStatus === 'queued'
+                                  ? t('排队中')
+                                  : t('留言中'),
+                          })}
                         </span>
                         <button
                           onClick={() => {
@@ -2727,7 +2809,7 @@ function DeskInner() {
                           }}
                           className="text-blue-600 hover:underline"
                         >
-                          打开会话
+                          {t('打开会话')}
                         </button>
                       </div>
                     )}
@@ -2740,13 +2822,13 @@ function DeskInner() {
                         }}
                         className="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-xs hover:bg-blue-700"
                       >
-                        {v.openConversationId ? '主动发消息' : '主动发起会话'}
+                        {v.openConversationId ? t('主动发消息') : t('主动发起会话')}
                       </button>
                       <button
                         onClick={() => setExpandedVisitor(expanded ? null : v.visitorId)}
                         className="px-2 py-1 rounded-lg border border-slate-200 text-xs text-slate-600 hover:bg-slate-100"
                       >
-                        {expanded ? '收起轨迹' : '浏览轨迹'}
+                        {expanded ? t('收起轨迹') : t('浏览轨迹')}
                       </button>
                     </div>
 
@@ -2756,7 +2838,7 @@ function DeskInner() {
                           rows={2}
                           value={inviteText}
                           onChange={(e) => setInviteText(e.target.value)}
-                          placeholder="打个招呼，例如：您好，需要帮忙吗？"
+                          placeholder={t('打个招呼，例如：您好，需要帮忙吗？')}
                           className="w-full resize-none rounded-lg border border-slate-200 px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
                           onKeyDown={(e) => {
                             if (e.key === 'Enter' && !e.shiftKey) {
@@ -2770,14 +2852,14 @@ function DeskInner() {
                             onClick={() => setInviteFor(null)}
                             className="px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 rounded-md"
                           >
-                            取消
+                            {t('取消')}
                           </button>
                           <button
                             disabled={inviting || !inviteText.trim()}
                             onClick={() => void inviteVisitor(v.visitorId)}
                             className="px-3 py-1 text-xs rounded-md bg-blue-600 text-white disabled:opacity-50"
                           >
-                            {inviting ? '发送中…' : '发送'}
+                            {inviting ? t('发送中…') : t('发送')}
                           </button>
                         </div>
                       </div>
@@ -2785,7 +2867,7 @@ function DeskInner() {
 
                     {expanded && (
                       <ol className="mt-2 space-y-1 border-l-2 border-slate-200 pl-2">
-                        {v.recentPages.length === 0 && <li className="text-[11px] text-slate-400">暂无轨迹</li>}
+                        {v.recentPages.length === 0 && <li className="text-[11px] text-slate-400">{t('暂无轨迹')}</li>}
                         {v.recentPages.map((p, i) => (
                           <li key={i} className="text-[11px] text-slate-500 truncate" title={p.url}>
                             <span className="text-slate-400">{p.at.slice(11, 16)}</span> {p.title || p.url}
@@ -2805,7 +2887,7 @@ function DeskInner() {
           {!activeConv ? (
             <div className="flex-1 flex flex-col items-center justify-center text-slate-400 text-sm gap-2">
               <div className="text-3xl">💬</div>
-              <div>从左侧选择一个会话开始实时接待</div>
+              <div>{t('从左侧选择一个会话开始实时接待')}</div>
             </div>
           ) : (
             <>
@@ -2827,22 +2909,24 @@ function DeskInner() {
                     }`}
                   >
                     {activeConv.status === 'resolved'
-                      ? '已解决'
+                      ? t('已解决')
                       : activeConv.assignedAgentName
-                        ? `接待中: ${activeConv.assignedAgentName}`
-                        : '待接单'}
+                        ? t('接待中: {name}', { name: activeConv.assignedAgentName })
+                        : t('待接单')}
                   </span>
                   {activeSite && activeConv.status !== 'resolved' && (
                     <span
                       className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500"
                       title={
                         activeSite.autoTransferSec > 0
-                          ? `接单后 ${activeSite.autoTransferSec} 秒无首响会自动转给其他在线客服`
-                          : '未开启超时自动转接'
+                          ? t('接单后 {sec} 秒无首响会自动转给其他在线客服', {
+                              sec: activeSite.autoTransferSec,
+                            })
+                          : t('未开启超时自动转接')
                       }
                     >
-                      {ROUTING_MODE_LABEL[activeSite.routingMode] || '手动接单'}
-                      {activeSite.autoTransferSec > 0 ? ` · ${activeSite.autoTransferSec}s 转接` : ''}
+                      {t(ROUTING_MODE_LABEL[activeSite.routingMode] || '手动接单')}
+                      {activeSite.autoTransferSec > 0 ? ` · ${t('{sec}s 转接', { sec: activeSite.autoTransferSec })}` : ''}
                     </span>
                   )}
                   {/* V1.5 · 批次 5：协作人 */}
@@ -2854,14 +2938,14 @@ function DeskInner() {
                           key={p.agentId}
                           className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200"
                         >
-                          协作人：{p.displayName}
+                          {t('协作人：{name}', { name: p.displayName })}
                           {canRemove && (
                             <button
                               type="button"
-                              aria-label={`移出协作人 ${p.displayName}`}
+                              aria-label={t('移出协作人 {name}', { name: p.displayName })}
                               onClick={() => void removeColleague(p.agentId)}
                               className="text-blue-400 hover:text-blue-700 leading-none"
-                              title={p.agentId === me?.id ? '退出协作' : '移出协作人'}
+                              title={p.agentId === me?.id ? t('退出协作') : t('移出协作人')}
                             >
                               ×
                             </button>
@@ -2874,35 +2958,35 @@ function DeskInner() {
                   {/* V1.5 · 批次 6：访客档案 / 导出聊天记录 */}
                   <button
                     type="button"
-                    aria-label="访客档案"
+                    aria-label={t('访客档案')}
                     onClick={() => setProfileOpen(true)}
                     className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700"
                   >
-                    访客档案
+                    {t('访客档案')}
                   </button>
                   <button
                     type="button"
-                    aria-label="导出聊天记录"
+                    aria-label={t('导出聊天记录')}
                     onClick={() => setExportOpen(true)}
                     className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700"
                   >
-                    导出聊天记录
+                    {t('导出聊天记录')}
                   </button>
                   {/* V1.5 · 批次 7：会话转工单 */}
                   <button
                     type="button"
-                    aria-label="转工单"
+                    aria-label={t('转工单')}
                     onClick={() => void convertToTicket()}
                     className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700"
                     data-testid="convert-to-ticket"
                   >
-                    转工单
+                    {t('转工单')}
                   </button>
                   {/* V1.5 · 批次 5：邀请同事（输入框里敲 @ 也会弹出同一个面板） */}
                   <div className="relative">
                     <button
                       type="button"
-                      aria-label="邀请同事"
+                      aria-label={t('邀请同事')}
                       aria-expanded={inviteOpen}
                       onClick={() => {
                         setMention(null);
@@ -2910,13 +2994,15 @@ function DeskInner() {
                       }}
                       className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700"
                     >
-                      @ 邀请同事
+                      {t('@ 邀请同事')}
                     </button>
                     {inviteOpen && (
                       <div className="absolute right-0 top-full mt-1 z-30 w-56 max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg divide-y divide-slate-100">
-                        <div className="px-3 py-1.5 text-[11px] text-slate-400">邀请同事一起接待（不改变负责人）</div>
+                        <div className="px-3 py-1.5 text-[11px] text-slate-400">
+                          {t('邀请同事一起接待（不改变负责人）')}
+                        </div>
                         {inviteCandidates.length === 0 && (
-                          <div className="px-3 py-2 text-xs text-slate-400">没有可邀请的同事</div>
+                          <div className="px-3 py-2 text-xs text-slate-400">{t('没有可邀请的同事')}</div>
                         )}
                         {inviteCandidates.map((a) => (
                           <button
@@ -2927,7 +3013,7 @@ function DeskInner() {
                           >
                             <span className="font-medium text-slate-800 truncate">{a.displayName}</span>
                             <span className="text-[11px] text-slate-400 shrink-0">
-                              {AGENT_STATUS_LABEL[a.status] || a.status}
+                              {t(AGENT_STATUS_LABEL[a.status] || a.status)}
                             </span>
                           </button>
                         ))}
@@ -2939,7 +3025,7 @@ function DeskInner() {
                       onClick={() => void claimOrTransfer()}
                       className="px-3 py-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700"
                     >
-                      接单
+                      {t('接单')}
                     </button>
                   )}
                   <select
@@ -2950,13 +3036,17 @@ function DeskInner() {
                     }}
                     className="border border-slate-200 rounded-lg px-2 py-1.5 bg-white text-xs"
                   >
-                    <option value="">转接客服…</option>
+                    <option value="">{t('转接客服…')}</option>
                     {agents.map((a) => {
                       const full = a.openCount >= a.maxConcurrentChats;
                       return (
                         <option key={a.id} value={a.id} disabled={full}>
-                          {a.displayName}（{AGENT_STATUS_LABEL[a.status] || a.status} · {a.openCount}/{a.maxConcurrentChats}
-                          {full ? ' 已满' : ''}）
+                          {t('{name}（{status} · {load}{full}）', {
+                            name: a.displayName,
+                            status: t(AGENT_STATUS_LABEL[a.status] || a.status),
+                            load: `${a.openCount}/${a.maxConcurrentChats}`,
+                            full: full ? t(' 已满') : '',
+                          })}
                         </option>
                       );
                     })}
@@ -2966,14 +3056,14 @@ function DeskInner() {
                       onClick={() => void changeStatus('resolved')}
                       className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700"
                     >
-                      标记已解决
+                      {t('标记已解决')}
                     </button>
                   ) : (
                     <button
                       onClick={() => void changeStatus('active')}
                       className="px-3 py-1.5 rounded-lg border border-blue-200 text-blue-600 hover:bg-blue-50"
                     >
-                      重新打开
+                      {t('重新打开')}
                     </button>
                   )}
                 </div>
@@ -2990,52 +3080,66 @@ function DeskInner() {
                   const canEdit = mine && m.msgType === 'text' && (m.attachments?.length ?? 0) === 0;
                   const isEditing = editingId === m.id;
                   return (
-                    <div key={m.id} className={`group flex flex-col ${isAgent ? 'items-end' : 'items-start'}`}>
+                    <div
+                      key={m.id}
+                      className={`group flex items-end gap-2 ${isAgent ? 'flex-row-reverse' : ''}`}
+                    >
+                      {isAgent && (
+                        <AgentAvatar
+                          name={m.senderName}
+                          url={m.senderAvatarUrl}
+                          show={m.senderShowAvatar !== false}
+                          size={30}
+                        />
+                      )}
+                      <div className={`flex flex-col w-full min-w-0 ${isAgent ? 'items-end' : 'items-start'}`}>
                       <div className="text-[11px] text-slate-400 mb-1 flex items-center gap-1.5">
                         <span>{m.senderName}</span>
                         <span className="px-1.5 py-0.2 rounded bg-slate-200/70 text-slate-600 text-[10px]">
-                          {SOURCE_LABEL[m.source] || m.source}
+                          {t(SOURCE_LABEL[m.source] || m.source)}
                         </span>
                         {m.isInternalNote && (
                           <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[10px]">
-                            内部备注（访客不可见）
+                            {t('内部备注（访客不可见）')}
                           </span>
                         )}
                         <span>{m.createdAt.slice(5, 16)}</span>
-                        {m.editedAt && !recalled && <span className="text-[10px] text-slate-400">（已编辑）</span>}
+                        {m.editedAt && !recalled && (
+                          <span className="text-[10px] text-slate-400">{t('（已编辑）')}</span>
+                        )}
                         {mine && !isEditing && (
                           <span className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity">
                             {canEdit && (
                               <button
                                 type="button"
-                                aria-label="编辑消息"
+                                aria-label={t('编辑消息')}
                                 onClick={() => {
                                   setEditingId(m.id);
                                   setEditingText(m.content);
                                 }}
                                 className="px-1 py-0.5 rounded text-[10px] text-slate-500 hover:bg-slate-200/70 hover:text-slate-700"
                               >
-                                编辑
+                                {t('编辑')}
                               </button>
                             )}
                             <button
                               type="button"
-                              aria-label="撤回消息"
+                              aria-label={t('撤回消息')}
                               onClick={() => void recallMessage(m.id)}
                               className="px-1 py-0.5 rounded text-[10px] text-slate-500 hover:bg-rose-100 hover:text-rose-700"
                             >
-                              撤回
+                              {t('撤回')}
                             </button>
                           </span>
                         )}
                       </div>
                       {recalled ? (
-                        <div className="text-xs italic text-slate-400 px-1 py-1">该消息已撤回</div>
+                        <div className="text-xs italic text-slate-400 px-1 py-1">{t('该消息已撤回')}</div>
                       ) : isEditing ? (
                         <div className="w-full max-w-[75%]">
                           <textarea
                             value={editingText}
-                            aria-label="编辑消息内容"
+                            aria-label={t('编辑消息内容')}
                             onChange={(e) => setEditingText(e.target.value)}
                             rows={3}
                             autoFocus
@@ -3044,22 +3148,22 @@ function DeskInner() {
                           <div className="flex justify-end gap-1.5 mt-1">
                             <button
                               type="button"
-                              aria-label="取消编辑"
+                              aria-label={t('取消编辑')}
                               onClick={() => {
                                 setEditingId(null);
                                 setEditingText('');
                               }}
                               className="px-2 py-1 rounded-lg border border-slate-200 text-xs text-slate-600 hover:bg-slate-100"
                             >
-                              取消
+                              {t('取消')}
                             </button>
                             <button
                               type="button"
-                              aria-label="保存编辑"
+                              aria-label={t('保存编辑')}
                               onClick={() => void saveEdit(m.id)}
                               className="px-2 py-1 rounded-lg bg-blue-600 text-white text-xs hover:bg-blue-700"
                             >
-                              保存
+                              {t('保存')}
                             </button>
                           </div>
                         </div>
@@ -3089,6 +3193,7 @@ function DeskInner() {
                           ))}
                         </div>
                       )}
+                      </div>
                     </div>
                   );
                 })}
@@ -3098,7 +3203,7 @@ function DeskInner() {
               {/* Sneak peek：访客正在输入（8 秒内有效） */}
               {visitorTypingFresh && (
                 <div className="px-4 py-1.5 bg-amber-50 border-t border-amber-200 text-xs text-amber-900 flex items-center gap-2 shrink-0">
-                  <span className="font-semibold shrink-0">访客正在输入…</span>
+                  <span className="font-semibold shrink-0">{t('访客正在输入…')}</span>
                   {peekText && <span className="truncate">{peekText}</span>}
                 </div>
               )}
@@ -3109,7 +3214,7 @@ function DeskInner() {
                   {otherTypingNames.map((name, i) => (
                     <span key={`${name}-${i}`}>
                       {i > 0 ? '，' : ''}
-                      {name} 正在输入…
+                      {t('{name} 正在输入…', { name })}
                     </span>
                   ))}
                 </div>
@@ -3142,7 +3247,7 @@ function DeskInner() {
                         !isInternalNote ? 'bg-blue-50 text-blue-700' : 'text-slate-500 hover:bg-slate-100'
                       }`}
                     >
-                      回复访客
+                      {t('回复访客')}
                     </button>
                     <button
                       onClick={() => {
@@ -3154,7 +3259,7 @@ function DeskInner() {
                         isInternalNote ? 'bg-amber-100 text-amber-800' : 'text-slate-500 hover:bg-slate-100'
                       }`}
                     >
-                      内部备注
+                      {t('内部备注')}
                     </button>
                     <input
                       ref={fileRef}
@@ -3172,19 +3277,19 @@ function DeskInner() {
                       disabled={uploading}
                       className="px-2 py-1 rounded-md text-slate-500 hover:bg-slate-100"
                     >
-                      {uploading ? '上传中…' : '📎 图片/文件'}
+                      {uploading ? t('上传中…') : t('📎 图片/文件')}
                     </button>
                     {/* V1.5 · 批次 5：表情面板（点按钮不抢焦点、不触发表单提交） */}
                     <div className="relative">
                       <button
                         type="button"
-                        aria-label="表情"
+                        aria-label={t('表情')}
                         aria-expanded={emojiOpen}
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => setEmojiOpen((v) => !v)}
                         className="px-2 py-1 rounded-md text-slate-500 hover:bg-slate-100"
                       >
-                        😊 表情
+                        {t('😊 表情')}
                       </button>
                       {emojiOpen && (
                         <div className="absolute bottom-full left-0 mb-2 z-30" onMouseDown={(e) => e.preventDefault()}>
@@ -3193,7 +3298,9 @@ function DeskInner() {
                       )}
                     </div>
                   </div>
-                  <span className="text-[11px] text-slate-400">输入 / 呼出快捷话术 · @ 邀请同事 · Ctrl+V 粘贴截图</span>
+                  <span className="text-[11px] text-slate-400">
+                    {t('输入 / 呼出快捷话术 · @ 邀请同事 · Ctrl+V 粘贴截图')}
+                  </span>
                 </div>
 
                 <div className="flex gap-2 items-end">
@@ -3205,7 +3312,9 @@ function DeskInner() {
                         ? 'bg-amber-50/60 border-amber-300 focus:ring-amber-400'
                         : 'border-slate-200 focus:ring-blue-500'
                     }`}
-                    placeholder={isInternalNote ? '写一条仅客服可见的内部备注…' : '输入回复内容，Enter 发送…'}
+                    placeholder={
+                      isInternalNote ? t('写一条仅客服可见的内部备注…') : t('输入回复内容，Enter 发送…')
+                    }
                     value={draft}
                     onChange={(e) => {
                       const v = e.target.value;
@@ -3250,7 +3359,7 @@ function DeskInner() {
                       isInternalNote ? 'bg-amber-600 hover:bg-amber-700' : 'bg-blue-600 hover:bg-blue-700'
                     }`}
                   >
-                    {isInternalNote ? '保存备注' : '发送'}
+                    {isInternalNote ? t('保存备注') : t('发送')}
                   </button>
                 </div>
               </div>
@@ -3262,33 +3371,33 @@ function DeskInner() {
         {activeConv && (
           <aside className="w-76 bg-white border-l border-slate-200 overflow-y-auto p-4 space-y-5 shrink-0">
             <div>
-              <h3 className="text-xs font-semibold text-slate-400 uppercase mb-2">访客信息</h3>
+              <h3 className="text-xs font-semibold text-slate-400 uppercase mb-2">{t('访客信息')}</h3>
               <div className="space-y-1.5 text-xs bg-slate-50 rounded-xl p-3 border border-slate-100">
                 <div>
-                  <span className="text-slate-400">姓名：</span>
+                  <span className="text-slate-400">{t('姓名：')}</span>
                   <span className="font-medium text-slate-800">{visitorInfo?.name || activeConv.visitorName}</span>
                 </div>
                 {visitorInfo?.phone && (
                   <div>
-                    <span className="text-slate-400">手机：</span>
+                    <span className="text-slate-400">{t('手机：')}</span>
                     <span>{visitorInfo.phone}</span>
                   </div>
                 )}
                 {visitorInfo?.email && (
                   <div>
-                    <span className="text-slate-400">邮箱：</span>
+                    <span className="text-slate-400">{t('邮箱：')}</span>
                     <span>{visitorInfo.email}</span>
                   </div>
                 )}
                 {visitorInfo?.externalUserId && (
                   <div>
-                    <span className="text-slate-400">业务 UID：</span>
+                    <span className="text-slate-400">{t('业务 UID：')}</span>
                     <span className="font-mono">{visitorInfo.externalUserId}</span>
                   </div>
                 )}
                 {visitorInfo?.lastPageUrl && (
                   <div className="truncate">
-                    <span className="text-slate-400">来源页：</span>
+                    <span className="text-slate-400">{t('来源页：')}</span>
                     <a
                       href={visitorInfo.lastPageUrl}
                       target="_blank"
@@ -3301,7 +3410,7 @@ function DeskInner() {
                 )}
                 {activeConv.csatScore && (
                   <div>
-                    <span className="text-slate-400">满意度：</span>
+                    <span className="text-slate-400">{t('满意度：')}</span>
                     <span className="text-amber-500">{'★'.repeat(activeConv.csatScore)}</span>
                     {activeConv.csatComment && <span className="text-slate-500 ml-1">{activeConv.csatComment}</span>}
                   </div>
@@ -3311,7 +3420,7 @@ function DeskInner() {
 
             {/* Tags */}
             <div>
-              <h3 className="text-xs font-semibold text-slate-400 uppercase mb-2">会话标签</h3>
+              <h3 className="text-xs font-semibold text-slate-400 uppercase mb-2">{t('会话标签')}</h3>
               <div className="flex flex-wrap gap-1.5">
                 {allTags.map((t) => {
                   const attached = activeConv.tags.some((x) => x.id === t.id);
@@ -3329,28 +3438,85 @@ function DeskInner() {
                     </button>
                   );
                 })}
-                {allTags.length === 0 && <span className="text-xs text-slate-400">可在后台添加标签</span>}
+                {allTags.length === 0 && <span className="text-xs text-slate-400">{t('可在后台添加标签')}</span>}
               </div>
             </div>
 
             {/* Business Context Webhook Sections */}
             {contextSections.map((sec, idx) => (
               <div key={idx}>
-                <h3 className="text-xs font-semibold text-slate-400 uppercase mb-2">{sec.title}</h3>
+                <h3 className="text-xs font-semibold text-slate-400 uppercase mb-2 flex items-center gap-1.5">
+                  {sec.image && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={withBase(sec.image)}
+                      alt=""
+                      className="w-4 h-4 rounded object-cover shrink-0"
+                    />
+                  )}
+                  <span className="truncate">{sec.title}</span>
+                </h3>
                 <div className="space-y-1.5 bg-slate-50 rounded-xl p-3 border border-slate-100 text-xs">
-                  {sec.items.map((it, i) => (
-                    <div key={i} className="flex items-center justify-between gap-2">
-                      <span className="text-slate-500 truncate">{it.label}</span>
-                      <span className="font-medium text-slate-800 text-right">{it.value}</span>
-                    </div>
-                  ))}
+                  {sec.items.map((it, i) => {
+                    const badgeCls =
+                      it.badge === 'ok'
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : it.badge === 'warn'
+                          ? 'bg-amber-100 text-amber-700'
+                          : it.badge === 'error'
+                            ? 'bg-rose-100 text-rose-700'
+                            : it.badge === 'info'
+                              ? 'bg-sky-100 text-sky-700'
+                              : '';
+                    const labelNode = (
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        {it.image && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={withBase(it.image)}
+                            alt=""
+                            className={`w-6 h-6 shrink-0 object-cover ${
+                              it.imageShape === 'circle'
+                                ? 'rounded-full'
+                                : it.imageShape === 'square'
+                                  ? ''
+                                  : 'rounded-md'
+                            }`}
+                          />
+                        )}
+                        <span className="text-slate-500 truncate">{it.label}</span>
+                      </span>
+                    );
+                    return (
+                      <div key={i} className="flex items-center justify-between gap-2">
+                        {it.href ? (
+                          <a
+                            href={withBase(it.href)}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            className="min-w-0 hover:text-blue-600 transition-colors"
+                          >
+                            {labelNode}
+                          </a>
+                        ) : (
+                          labelNode
+                        )}
+                        <span className="font-medium text-slate-800 text-right flex items-center gap-1.5 shrink-0">
+                          {it.value}
+                          {it.badge && badgeCls && (
+                            <span className={`px-1.5 py-0.2 rounded text-[10px] ${badgeCls}`}>{it.badge}</span>
+                          )}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             ))}
 
             {/* Quick Replies */}
             <div>
-              <h3 className="text-xs font-semibold text-slate-400 uppercase mb-2">快捷话术</h3>
+              <h3 className="text-xs font-semibold text-slate-400 uppercase mb-2">{t('快捷话术')}</h3>
               <div className="space-y-1.5">
                 {canned.map((c) => (
                   <button
@@ -3364,7 +3530,7 @@ function DeskInner() {
                     <div className="text-slate-500 line-clamp-2 mt-0.5">{c.content}</div>
                   </button>
                 ))}
-                {canned.length === 0 && <span className="text-xs text-slate-400">可在后台配置快捷话术</span>}
+                {canned.length === 0 && <span className="text-xs text-slate-400">{t('可在后台配置快捷话术')}</span>}
               </div>
             </div>
           </aside>
@@ -3400,8 +3566,13 @@ function DeskInner() {
 }
 
 export default function DeskPage() {
+  const { t } = useI18n();
   return (
-    <Suspense fallback={<div className="h-screen flex items-center justify-center text-sm text-slate-400">加载工作台…</div>}>
+    <Suspense
+      fallback={
+        <div className="h-screen flex items-center justify-center text-sm text-slate-400">{t('加载工作台…')}</div>
+      }
+    >
       <DeskInner />
     </Suspense>
   );

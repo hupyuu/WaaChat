@@ -14,6 +14,8 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       status?: 'online' | 'away' | 'offline';
       isActive?: boolean;
       password?: string;
+      avatarUrl?: string;
+      showAvatar?: boolean;
     };
     const agent = await updateAgent(id, body);
     // 接待上限 / 状态 / 启用状态变化后，立刻让排队中的会话重新参与分配

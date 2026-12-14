@@ -3,7 +3,10 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { BASE_PATH } from '@/lib/base-path';
+import { BASE_PATH, withBase } from '@/lib/base-path';
+import { BrandLogo } from '@/components/brand-logo';
+import { LanguageSwitcher } from '@/components/language-switcher';
+import { useI18n } from '@/components/i18n-provider';
 
 type Provider = 'dingtalk' | 'wecom' | 'telegram' | 'feishu' | 'slack';
 
@@ -55,6 +58,10 @@ interface AgentItem {
   status: string;
   maxConcurrentChats: number;
   isActive: boolean;
+  /** V1.6：头像地址 */
+  avatarUrl?: string;
+  /** V1.6：是否显示头像 */
+  showAvatar?: boolean;
 }
 
 interface CannedItem {
@@ -241,6 +248,7 @@ function BusinessHoursEditor({
   notify: (msg: string) => void;
   onSaved: () => void;
 }) {
+  const { t, tApi } = useI18n();
   const [cfg, setCfg] = useState<BusinessHoursConfig>(() => normalizeBusinessHours(site.businessHours));
   const [saving, setSaving] = useState(false);
   const raw = JSON.stringify(site.businessHours ?? null);
@@ -265,10 +273,10 @@ function BusinessHoursEditor({
       });
       const j = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
       if (!j?.ok) {
-        notify(j?.error || '保存营业时间失败');
+        notify(j?.error ? tApi(j.error) : t('保存营业时间失败'));
         return;
       }
-      notify(cfg.enabled ? '营业时间已更新（非营业时间将自动转离线留言）' : '已关闭营业时间限制');
+      notify(cfg.enabled ? t('营业时间已更新（非营业时间将自动转离线留言）') : t('已关闭营业时间限制'));
       onSaved();
     } finally {
       setSaving(false);
@@ -278,7 +286,7 @@ function BusinessHoursEditor({
   return (
     <div className="border border-slate-200 rounded-xl p-3 bg-slate-50/60" data-testid={`business-hours-${site.siteKey}`}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <div className="text-xs font-medium text-slate-700">营业时间（V1.5 离线留言）</div>
+        <div className="text-xs font-medium text-slate-700">{t('营业时间（V1.5 离线留言）')}</div>
         <label className="flex items-center gap-1.5 text-xs text-slate-600">
           <input
             type="checkbox"
@@ -286,11 +294,11 @@ function BusinessHoursEditor({
             onChange={(e) => setCfg((p) => ({ ...p, enabled: e.target.checked }))}
             data-testid={`bh-enabled-${site.siteKey}`}
           />
-          启用营业时间
+          {t('启用营业时间')}
         </label>
       </div>
       <div className="mb-2">
-        <label className="block text-[11px] text-slate-500 mb-1">时区（IANA，如 Asia/Shanghai）</label>
+        <label className="block text-[11px] text-slate-500 mb-1">{t('时区（IANA，如 Asia/Shanghai）')}</label>
         <input
           className="w-full sm:w-56 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white font-mono"
           value={cfg.timezone}
@@ -316,7 +324,7 @@ function BusinessHoursEditor({
                   }
                   data-testid={`bh-day-${key}-${site.siteKey}`}
                 />
-                <span className="text-slate-700">{label}</span>
+                <span className="text-slate-700">{t(label)}</span>
               </label>
               <input
                 type="time"
@@ -342,7 +350,7 @@ function BusinessHoursEditor({
                 data-testid={`bh-end-${key}-${site.siteKey}`}
               />
               {day.ranges.length > 1 && (
-                <span className="text-[11px] text-slate-400">另有 {day.ranges.length - 1} 个时段（保留不变）</span>
+                <span className="text-[11px] text-slate-400">{t('另有 {n} 个时段（保留不变）', { n: day.ranges.length - 1 })}</span>
               )}
             </div>
           );
@@ -350,7 +358,7 @@ function BusinessHoursEditor({
       </div>
       <div className="flex items-center justify-between gap-2 mt-2">
         <div className="text-[11px] text-slate-500">
-          启用后，营业时间外的访客消息会自动转成离线留言并生成工单，IM 通道立即收到「【离线留言】」通知。
+          {t('启用后，营业时间外的访客消息会自动转成离线留言并生成工单，IM 通道立即收到「【离线留言】」通知。')}
         </div>
         <button
           type="button"
@@ -359,7 +367,7 @@ function BusinessHoursEditor({
           className="shrink-0 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs disabled:opacity-50"
           data-testid={`bh-save-${site.siteKey}`}
         >
-          {saving ? '保存中…' : '保存营业时间'}
+          {saving ? t('保存中…') : t('保存营业时间')}
         </button>
       </div>
     </div>
@@ -368,6 +376,9 @@ function BusinessHoursEditor({
 
 export default function AdminPage() {
   const router = useRouter();
+  const { t, tApi } = useI18n();
+  /** 触发器列表的 map 回调参数名是 t，会遮蔽上面的翻译函数，这里另留一个别名 */
+  const translate = t;
   const [tab, setTab] = useState<'sites' | 'channels' | 'agents' | 'canned' | 'triggers'>('channels');
   const [sites, setSites] = useState<SiteItem[]>([]);
   const [channels, setChannels] = useState<ChannelItem[]>([]);
@@ -509,8 +520,8 @@ export default function AdminPage() {
       body: JSON.stringify(payload),
     });
     const j = (await res.json()) as { ok: boolean; error?: string };
-    if (!j.ok) return notify(j.error || '保存失败');
-    notify(tgEditingId ? '触发器已更新' : '触发器已创建');
+    if (!j.ok) return notify(j.error ? tApi(j.error) : t('保存失败'));
+    notify(tgEditingId ? t('触发器已更新') : t('触发器已创建'));
     resetTriggerForm();
     void loadAll();
   };
@@ -522,7 +533,7 @@ export default function AdminPage() {
       body: JSON.stringify(patch),
     });
     const j = (await res.json()) as { ok: boolean; error?: string };
-    if (!j.ok) return notify(j.error || '操作失败');
+    if (!j.ok) return notify(j.error ? tApi(j.error) : t('操作失败'));
     void loadAll();
   };
 
@@ -557,10 +568,10 @@ export default function AdminPage() {
       }),
     });
     const j = (await res.json()) as { ok: boolean; error?: string };
-    if (!j.ok) return notify(j.error || '创建失败');
+    if (!j.ok) return notify(j.error ? tApi(j.error) : t('创建失败'));
     setChName('');
     setChConfig({});
-    notify('IM 通道已创建并热加载到连接池');
+    notify(t('IM 通道已创建并热加载到连接池'));
     void loadAll();
   };
 
@@ -586,7 +597,7 @@ export default function AdminPage() {
       }),
     });
     const j = (await res.json()) as { ok: boolean; data?: { site: SiteItem }; error?: string };
-    if (!j.ok) return notify(j.error || '创建站点失败');
+    if (!j.ok) return notify(j.error ? tApi(j.error) : t('创建站点失败'));
     if (j.data?.site.siteSecret) {
       setRevealedSecrets((prev) => ({ ...prev, [j.data!.site.id]: j.data!.site.siteSecret! }));
     }
@@ -594,7 +605,7 @@ export default function AdminPage() {
     setSiteName('');
     setSiteWebhook('');
     setSiteChannelIds([]);
-    notify('站点已创建');
+    notify(t('站点已创建'));
     void loadAll();
   };
 
@@ -608,8 +619,8 @@ export default function AdminPage() {
       body: JSON.stringify(patch),
     });
     const j = (await res.json()) as { ok: boolean; error?: string };
-    if (!j.ok) return notify(j.error || '更新分配策略失败');
-    notify('分配策略已更新，已对当前排队会话生效');
+    if (!j.ok) return notify(j.error ? tApi(j.error) : t('更新分配策略失败'));
+    notify(t('分配策略已更新，已对当前排队会话生效'));
     void loadAll();
   };
 
@@ -623,24 +634,49 @@ export default function AdminPage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ channelBindings: next }),
     });
-    notify('已更新站点绑定的 IM 通道');
+    notify(t('已更新站点绑定的 IM 通道'));
     void loadAll();
+  };
+
+  /** V1.6：通用 PATCH 客服属性（头像 / 显示头像开关等） */
+  const patchAgent = async (id: number, patch: Record<string, unknown>, okMsg: string) => {
+    const res = await fetch(`/api/admin/agents/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    const j = (await res.json()) as { ok: boolean; error?: string };
+    if (!j.ok) return notify(j.error ? tApi(j.error) : t('更新失败'));
+    notify(t(okMsg));
+    void loadAll();
+  };
+
+  /** V1.6：上传客服头像（走后台专用上传接口，需要管理员登录） */
+  const uploadAgentAvatar = async (agentId: number, file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('kind', 'avatar');
+    const up = await fetch('/api/admin/upload', { method: 'POST', body: fd });
+    const uj = (await up.json()) as { ok: boolean; error?: string; data?: { url?: string } };
+    if (!uj.ok || !uj.data?.url) return notify(uj.error ? tApi(uj.error) : t('头像上传失败'));
+    await patchAgent(agentId, { avatarUrl: uj.data.url }, '头像已更新');
   };
 
   return (
     <div className="min-h-screen bg-slate-50">
       <header className="h-14 bg-slate-900 text-white px-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <span className="w-7 h-7 rounded-lg bg-blue-500 flex items-center justify-center font-bold text-sm">W</span>
-          <span className="font-bold text-sm">WaaChat 独立管理后台</span>
-          <span className="text-xs text-slate-400">多站点 · 5 大 IM 通道池 · 开源可迁移</span>
+          <BrandLogo size={28} />
+          <span className="font-bold text-sm">{t('WaaChat 独立管理后台')}</span>
+          <span className="text-xs text-slate-400">{t('多站点 · 5 大 IM 通道池 · 开源可迁移')}</span>
         </div>
         <div className="flex items-center gap-3 text-xs">
+          <LanguageSwitcher variant="dark" />
           <Link href="/admin/reports" className="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 font-medium">
-            数据报表
+            {t('数据报表')}
           </Link>
           <Link href="/desk" className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 font-medium">
-            进入客服工作台
+            {t('进入客服工作台')}
           </Link>
         </div>
       </header>
@@ -655,11 +691,11 @@ export default function AdminPage() {
         <div className="flex gap-2 mb-6 border-b border-slate-200 pb-3">
           {(
             [
-              ['channels', `IM 通道池 (${channels.length})`],
-              ['sites', `接入站点 (${sites.length})`],
-              ['agents', `客服账号 (${agents.length})`],
-              ['canned', '快捷话术与标签'],
-              ['triggers', `自动问候与触发器 (${triggers.length})`],
+              ['channels', t('IM 通道池 ({n})', { n: channels.length })],
+              ['sites', t('接入站点 ({n})', { n: sites.length })],
+              ['agents', t('客服账号 ({n})', { n: agents.length })],
+              ['canned', t('快捷话术与标签')],
+              ['triggers', t('自动问候与触发器 ({n})', { n: triggers.length })],
             ] as const
           ).map(([k, label]) => (
             <button
@@ -678,10 +714,10 @@ export default function AdminPage() {
         {tab === 'channels' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5">
-              <h2 className="font-semibold text-slate-900 mb-4">新增 IM 机器人通道</h2>
+              <h2 className="font-semibold text-slate-900 mb-4">{t('新增 IM 机器人通道')}</h2>
               <form onSubmit={createChannel} className="space-y-3 text-sm">
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">IM 平台</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">{t('IM 平台')}</label>
                   <select
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
                     value={chProvider}
@@ -694,23 +730,23 @@ export default function AdminPage() {
                   >
                     {(Object.keys(PROVIDER_META) as Provider[]).map((p) => (
                       <option key={p} value={p}>
-                        {PROVIDER_META[p].label}
+                        {t(PROVIDER_META[p].label)}
                       </option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">通道名称</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">{t('通道名称')}</label>
                   <input
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
-                    placeholder="例如：主客服钉钉群 / 海外TG群"
+                    placeholder={t('例如：主客服钉钉群 / 海外TG群')}
                     value={chName}
                     onChange={(e) => setChName(e.target.value)}
                     required
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">接收模式</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">{t('接收模式')}</label>
                   <select
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
                     value={chMode}
@@ -718,7 +754,7 @@ export default function AdminPage() {
                   >
                     {PROVIDER_META[chProvider].modes.map((m) => (
                       <option key={m.value} value={m.value}>
-                        {m.label}
+                        {t(m.label)}
                       </option>
                     ))}
                   </select>
@@ -726,11 +762,11 @@ export default function AdminPage() {
 
                 {PROVIDER_META[chProvider].fields.map((f) => (
                   <div key={f.key}>
-                    <label className="block text-xs font-medium text-slate-600 mb-1">{f.label}</label>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">{t(f.label)}</label>
                     <input
                       type={f.secret ? 'password' : 'text'}
                       className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs font-mono"
-                      placeholder={f.placeholder || ''}
+                      placeholder={f.placeholder ? t(f.placeholder) : ''}
                       value={chConfig[f.key] || ''}
                       onChange={(e) => setChConfig((prev) => ({ ...prev, [f.key]: e.target.value }))}
                     />
@@ -741,7 +777,7 @@ export default function AdminPage() {
                   type="submit"
                   className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm"
                 >
-                  保存并热启动通道
+                  {t('保存并热启动通道')}
                 </button>
               </form>
             </div>
@@ -749,7 +785,7 @@ export default function AdminPage() {
             <div className="lg:col-span-7 space-y-3">
               {channels.length === 0 && (
                 <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-400">
-                  暂无 IM 通道，请在左侧添加（支持钉钉、企业微信、Telegram、飞书、Slack）
+                  {t('暂无 IM 通道，请在左侧添加（支持钉钉、企业微信、Telegram、飞书、Slack）')}
                 </div>
               )}
               {channels.map((ch) => (
@@ -758,7 +794,7 @@ export default function AdminPage() {
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-slate-900">{ch.name}</span>
                       <span className="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600">
-                        {PROVIDER_META[ch.provider].label}
+                        {t(PROVIDER_META[ch.provider].label)}
                       </span>
                       <span
                         className={`text-xs px-2 py-0.5 rounded-full ${
@@ -777,21 +813,21 @@ export default function AdminPage() {
                         onClick={async () => {
                           const r = await fetch(`/api/admin/channels/${ch.id}/test`, { method: 'POST' });
                           const j = (await r.json()) as { ok: boolean; data?: { ok: boolean; detail: string }; error?: string };
-                          notify(j.data?.detail || j.error || '测试完成');
+                          notify(j.data?.detail ? tApi(j.data.detail) : j.error ? tApi(j.error) : t('测试完成'));
                         }}
                         className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
                       >
-                        测试推送
+                        {t('测试推送')}
                       </button>
                       <button
                         onClick={async () => {
                           await fetch(`/api/admin/channels/${ch.id}/reconnect`, { method: 'POST' });
-                          notify('已触发热重连');
+                          notify(t('已触发热重连'));
                           setTimeout(() => void loadAll(), 1500);
                         }}
                         className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
                       >
-                        热重连
+                        {t('热重连')}
                       </button>
                       <button
                         onClick={async () => {
@@ -804,27 +840,27 @@ export default function AdminPage() {
                         }}
                         className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
                       >
-                        {ch.enabled ? '停用' : '启用'}
+                        {ch.enabled ? t('停用') : t('启用')}
                       </button>
                       <button
                         onClick={async () => {
-                          if (!confirm(`确定删除通道「${ch.name}」？`)) return;
+                          if (!confirm(t('确定删除通道「{name}」？', { name: ch.name }))) return;
                           await fetch(`/api/admin/channels/${ch.id}`, { method: 'DELETE' });
                           void loadAll();
                         }}
                         className="px-2.5 py-1 rounded-lg text-red-600 hover:bg-red-50"
                       >
-                        删除
+                        {t('删除')}
                       </button>
                     </div>
                   </div>
-                  {ch.lastError && <div className="text-xs text-red-600 bg-red-50 px-3 py-1.5 rounded-lg">{ch.lastError}</div>}
+                  {ch.lastError && <div className="text-xs text-red-600 bg-red-50 px-3 py-1.5 rounded-lg">{tApi(ch.lastError)}</div>}
                   <div className="text-xs text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
-                    <span>模式：{ch.receiveMode}</span>
-                    {ch.lastHeartbeatAt && <span>最后心跳：{ch.lastHeartbeatAt}</span>}
+                    <span>{t('模式：{mode}', { mode: ch.receiveMode })}</span>
+                    {ch.lastHeartbeatAt && <span>{t('最后心跳：{time}', { time: ch.lastHeartbeatAt })}</span>}
                     {ch.receiveMode === 'webhook' && (
                       <span className="font-mono text-blue-600">
-                        回调地址：{publicBase}/api/webhooks/{ch.provider}/{ch.id}
+                        {t('回调地址：{url}', { url: `${publicBase}/api/webhooks/${ch.provider}/${ch.id}` })}
                       </span>
                     )}
                   </div>
@@ -838,23 +874,23 @@ export default function AdminPage() {
         {tab === 'sites' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5">
-              <h2 className="font-semibold text-slate-900 mb-4">新增接入站点</h2>
+              <h2 className="font-semibold text-slate-900 mb-4">{t('新增接入站点')}</h2>
               <form onSubmit={createSite} className="space-y-3 text-sm">
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">站点标识 (siteKey)</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">{t('站点标识 (siteKey)')}</label>
                   <input
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm font-mono"
-                    placeholder="例如：waayun / crh8"
+                    placeholder={t('例如：waayun / crh8')}
                     value={siteKey}
                     onChange={(e) => setSiteKey(e.target.value)}
                     required
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">站点显示名称</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">{t('站点显示名称')}</label>
                   <input
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
-                    placeholder="例如：蛙云手机"
+                    placeholder={t('例如：蛙云手机')}
                     value={siteName}
                     onChange={(e) => setSiteName(e.target.value)}
                     required
@@ -862,7 +898,7 @@ export default function AdminPage() {
                 </div>
                 <div className="flex items-center gap-3">
                   <div className="flex-1">
-                    <label className="block text-xs font-medium text-slate-600 mb-1">主题色</label>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">{t('主题色')}</label>
                     <input
                       type="color"
                       className="h-9 w-full border border-slate-200 rounded-lg p-1"
@@ -872,7 +908,7 @@ export default function AdminPage() {
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">业务上下文 Webhook URL（可选）</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">{t('业务上下文 Webhook URL（可选）')}</label>
                   <input
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs font-mono"
                     placeholder="https://www.waayun.com/api/support/waachat-context"
@@ -881,7 +917,7 @@ export default function AdminPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">允许嵌入域名（每行一个，* 为不限）</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">{t('允许嵌入域名（每行一个，* 为不限）')}</label>
                   <textarea
                     rows={2}
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs font-mono"
@@ -891,19 +927,19 @@ export default function AdminPage() {
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-slate-600 mb-1">会话分配方式</label>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">{t('会话分配方式')}</label>
                     <select
                       className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white"
                       value={siteRoutingMode}
                       onChange={(e) => setSiteRoutingMode(e.target.value as SiteItem['routingMode'])}
                     >
-                      <option value="manual">手动接单（客服自己抢）</option>
-                      <option value="round_robin">轮询分配（按上次接单时间）</option>
-                      <option value="least_busy">空闲优先（谁最闲给谁）</option>
+                      <option value="manual">{t('手动接单（客服自己抢）')}</option>
+                      <option value="round_robin">{t('轮询分配（按上次接单时间）')}</option>
+                      <option value="least_busy">{t('空闲优先（谁最闲给谁）')}</option>
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-600 mb-1">接单后无响应自动转接（秒，0=关闭）</label>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">{t('接单后无响应自动转接（秒，0=关闭）')}</label>
                     <input
                       type="number"
                       min={0}
@@ -915,7 +951,7 @@ export default function AdminPage() {
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">绑定 IM 通道（支持多选 / 多站共用）</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">{t('绑定 IM 通道（支持多选 / 多站共用）')}</label>
                   <div className="space-y-1.5 max-h-32 overflow-y-auto border border-slate-200 rounded-lg p-2">
                     {channels.map((ch) => (
                       <label key={ch.id} className="flex items-center gap-2 text-xs">
@@ -933,14 +969,14 @@ export default function AdminPage() {
                         </span>
                       </label>
                     ))}
-                    {channels.length === 0 && <div className="text-xs text-slate-400">请先在「IM 通道池」添加通道</div>}
+                    {channels.length === 0 && <div className="text-xs text-slate-400">{t('请先在「IM 通道池」添加通道')}</div>}
                   </div>
                 </div>
                 <button
                   type="submit"
                   className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm"
                 >
-                  创建站点并生成接入密钥
+                  {t('创建站点并生成接入密钥')}
                 </button>
               </form>
             </div>
@@ -963,7 +999,7 @@ export default function AdminPage() {
                           target="_blank"
                           className="px-2.5 py-1 rounded-lg border border-blue-200 text-blue-600 hover:bg-blue-50"
                         >
-                          预览聊天页
+                          {t('预览聊天页')}
                         </Link>
                         <button
                           onClick={async () => {
@@ -975,37 +1011,37 @@ export default function AdminPage() {
                           }}
                           className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
                         >
-                          查看密钥
+                          {t('查看密钥')}
                         </button>
                         <button
                           onClick={async () => {
-                            if (!confirm(`确定删除站点「${s.name}」？`)) return;
+                            if (!confirm(t('确定删除站点「{name}」？', { name: s.name }))) return;
                             await fetch(`/api/admin/sites/${s.id}`, { method: 'DELETE' });
                             void loadAll();
                           }}
                           className="px-2.5 py-1 rounded-lg text-red-600 hover:bg-red-50"
                         >
-                          删除
+                          {t('删除')}
                         </button>
                       </div>
                     </div>
 
                     <div className="text-xs text-slate-600 space-y-1">
                       <div>
-                        Site Secret（JWT & Webhook 签名）：
+                        {t('Site Secret（JWT & Webhook 签名）：')}
                         <code className="bg-slate-100 px-1.5 py-0.5 rounded ml-1">
                           {fullSecret || s.siteSecretMasked}
                         </code>
                       </div>
                       {s.contextWebhookUrl && (
                         <div>
-                          Context Webhook：<code className="bg-slate-100 px-1.5 py-0.5 rounded">{s.contextWebhookUrl}</code>
+                          {t('Context Webhook：')}<code className="bg-slate-100 px-1.5 py-0.5 rounded">{s.contextWebhookUrl}</code>
                         </div>
                       )}
                     </div>
 
                     <div>
-                      <div className="text-xs font-medium text-slate-600 mb-1">已绑定的 IM 通道（点击切换）：</div>
+                      <div className="text-xs font-medium text-slate-600 mb-1">{t('已绑定的 IM 通道（点击切换）：')}</div>
                       <div className="flex flex-wrap gap-1.5">
                         {channels.map((ch) => {
                           const bound = s.channelBindings.some((b) => b.channelId === ch.id);
@@ -1028,10 +1064,10 @@ export default function AdminPage() {
                     </div>
 
                     <div className="border border-slate-200 rounded-xl p-3 bg-slate-50/60">
-                      <div className="text-xs font-medium text-slate-700 mb-2">会话分配策略（V1.5 智能分配）</div>
+                      <div className="text-xs font-medium text-slate-700 mb-2">{t('会话分配策略（V1.5 智能分配）')}</div>
                       <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
                         <div className="sm:col-span-6">
-                          <label className="block text-[11px] text-slate-500 mb-1">分配方式</label>
+                          <label className="block text-[11px] text-slate-500 mb-1">{t('分配方式')}</label>
                           <select
                             className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white"
                             value={s.routingMode || 'manual'}
@@ -1039,13 +1075,13 @@ export default function AdminPage() {
                               void updateSiteRouting(s, { routingMode: e.target.value as SiteItem['routingMode'] })
                             }
                           >
-                            <option value="manual">手动接单（客服自己抢）</option>
-                            <option value="round_robin">轮询分配（按上次接单时间）</option>
-                            <option value="least_busy">空闲优先（谁最闲给谁）</option>
+                            <option value="manual">{t('手动接单（客服自己抢）')}</option>
+                            <option value="round_robin">{t('轮询分配（按上次接单时间）')}</option>
+                            <option value="least_busy">{t('空闲优先（谁最闲给谁）')}</option>
                           </select>
                         </div>
                         <div className="sm:col-span-4">
-                          <label className="block text-[11px] text-slate-500 mb-1">无响应自动转接（秒，0=关闭）</label>
+                          <label className="block text-[11px] text-slate-500 mb-1">{t('无响应自动转接（秒，0=关闭）')}</label>
                           <input
                             type="number"
                             min={0}
@@ -1059,12 +1095,11 @@ export default function AdminPage() {
                           />
                         </div>
                         <div className="sm:col-span-2 text-[11px] text-slate-500">
-                          {s.routingMode === 'manual' ? '需人工接单' : '访客发消息即自动分配'}
+                          {s.routingMode === 'manual' ? t('需人工接单') : t('访客发消息即自动分配')}
                         </div>
                       </div>
                       <div className="text-[11px] text-slate-500 mt-2">
-                        仅「在线」且未超接待上限的客服参与分配；客服离线或超时未首响的会话会自动转给其他在线客服
-                        （最多自动流转 3 次），都不可用时退回队列并给访客显示排队位次。
+                        {t('仅「在线」且未超接待上限的客服参与分配；客服离线或超时未首响的会话会自动转给其他在线客服（最多自动流转 3 次），都不可用时退回队列并给访客显示排队位次。')}
                       </div>
                     </div>
 
@@ -1075,11 +1110,11 @@ export default function AdminPage() {
                       <button
                         onClick={() => {
                           void navigator.clipboard.writeText(embedSnippet);
-                          notify('已复制悬浮窗嵌入代码');
+                          notify(t('已复制悬浮窗嵌入代码'));
                         }}
                         className="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 text-white shrink-0"
                       >
-                        复制
+                        {t('复制')}
                       </button>
                     </div>
                   </div>
@@ -1093,7 +1128,7 @@ export default function AdminPage() {
         {tab === 'agents' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5">
-              <h2 className="font-semibold text-slate-900 mb-4">新增客服 / 管理员</h2>
+              <h2 className="font-semibold text-slate-900 mb-4">{t('新增客服 / 管理员')}</h2>
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
@@ -1109,25 +1144,25 @@ export default function AdminPage() {
                     }),
                   });
                   const j = (await r.json()) as { ok: boolean; error?: string };
-                  if (!j.ok) return notify(j.error || '创建失败');
+                  if (!j.ok) return notify(j.error ? tApi(j.error) : t('创建失败'));
                   setAgUser('');
                   setAgName('');
                   setAgPass('');
-                  notify('客服账号已创建');
+                  notify(t('客服账号已创建'));
                   void loadAll();
                 }}
                 className="space-y-3 text-sm"
               >
                 <input
                   className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
-                  placeholder="登录用户名"
+                  placeholder={t('登录用户名')}
                   value={agUser}
                   onChange={(e) => setAgUser(e.target.value)}
                   required
                 />
                 <input
                   className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
-                  placeholder="客服昵称"
+                  placeholder={t('客服昵称')}
                   value={agName}
                   onChange={(e) => setAgName(e.target.value)}
                   required
@@ -1135,7 +1170,7 @@ export default function AdminPage() {
                 <input
                   type="password"
                   className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
-                  placeholder="登录密码（至少 6 位）"
+                  placeholder={t('登录密码（至少 6 位）')}
                   value={agPass}
                   onChange={(e) => setAgPass(e.target.value)}
                   required
@@ -1146,11 +1181,11 @@ export default function AdminPage() {
                   value={agRole}
                   onChange={(e) => setAgRole(e.target.value as 'admin' | 'agent')}
                 >
-                  <option value="agent">普通客服（仅工作台）</option>
-                  <option value="admin">管理员（工作台 + 配置后台）</option>
+                  <option value="agent">{t('普通客服（仅工作台）')}</option>
+                  <option value="admin">{t('管理员（工作台 + 配置后台）')}</option>
                 </select>
                 <label className="block text-xs text-slate-500">
-                  同时接待上限（V1.5 智能分配用，1–100）
+                  {t('同时接待上限（V1.5 智能分配用，1–100）')}
                   <input
                     type="number"
                     min={1}
@@ -1161,24 +1196,80 @@ export default function AdminPage() {
                   />
                 </label>
                 <button type="submit" className="w-full py-2.5 rounded-xl bg-blue-600 text-white font-medium text-sm">
-                  创建账号
+                  {t('创建账号')}
                 </button>
               </form>
             </div>
             <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
               {agents.map((a) => (
-                <div key={a.id} className="p-4 flex items-center justify-between text-sm">
-                  <div>
+                <div key={a.id} className="p-4 flex items-start justify-between text-sm gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    {/* V1.6：头像预览（无头像时用昵称首字） */}
+                    {a.avatarUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={withBase(a.avatarUrl)}
+                        alt={a.displayName}
+                        className="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0"
+                      />
+                    ) : (
+                      <span className="w-10 h-10 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-sm font-semibold shrink-0">
+                        {(a.displayName || a.username || '?').slice(0, 1).toUpperCase()}
+                      </span>
+                    )}
+                    <div className="min-w-0">
                     <div className="font-medium text-slate-900">
                       {a.displayName} <span className="text-xs text-slate-400">(@{a.username})</span>
                     </div>
                     <div className="text-xs text-slate-500">
-                      角色：{a.role} · 状态：{a.status} · {a.isActive ? '启用' : '已停用'}
+                      {t('角色：{role} · 状态：{status} · {active}', {
+                        role: a.role,
+                        status: a.status,
+                        active: t(a.isActive ? '已启用' : '已停用'),
+                      })}
+                    </div>
+                    {/* V1.6：头像设置 */}
+                    <div className="mt-2 flex items-center gap-2 flex-wrap">
+                      <input
+                        id={`avatar-input-${a.id}`}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = '';
+                          if (f) await uploadAgentAvatar(a.id, f);
+                        }}
+                      />
+                      <label
+                        htmlFor={`avatar-input-${a.id}`}
+                        className="text-[11px] px-2 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer"
+                      >
+                        {a.avatarUrl ? t('更换头像') : t('上传头像')}
+                      </label>
+                      {a.avatarUrl && (
+                        <button
+                          onClick={() => void patchAgent(a.id, { avatarUrl: '' }, '头像已移除')}
+                          className="text-[11px] px-2 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
+                        >
+                          {t('移除头像')}
+                        </button>
+                      )}
+                      <label className="text-[11px] text-slate-500 flex items-center gap-1.5 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={a.showAvatar !== false}
+                          onChange={(e) => void patchAgent(a.id, { showAvatar: e.target.checked }, '头像显示已更新')}
+                          className="w-3.5 h-3.5 accent-blue-600"
+                        />
+                        {t('显示客服头像')}
+                      </label>
+                    </div>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
                     <label className="text-xs text-slate-500 flex items-center gap-1.5">
-                      接待上限
+                      {t('接待上限')}
                       <input
                         type="number"
                         min={1}
@@ -1192,7 +1283,7 @@ export default function AdminPage() {
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ maxConcurrentChats: v }),
                           });
-                          notify('接待上限已更新');
+                          notify(t('接待上限已更新'));
                           void loadAll();
                         }}
                         className="w-16 border border-slate-200 rounded-lg px-2 py-1 text-xs"
@@ -1210,7 +1301,7 @@ export default function AdminPage() {
                         }}
                         className="text-xs px-3 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
                       >
-                        {a.isActive ? '停用' : '启用'}
+                        {a.isActive ? t('停用') : t('启用')}
                       </button>
                     )}
                   </div>
@@ -1224,7 +1315,7 @@ export default function AdminPage() {
         {tab === 'canned' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-              <h2 className="font-semibold text-slate-900">快捷话术（工作台输入 / 触发）</h2>
+              <h2 className="font-semibold text-slate-900">{t('快捷话术（工作台输入 / 触发）')}</h2>
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
@@ -1236,7 +1327,7 @@ export default function AdminPage() {
                   setCrShortcut('');
                   setCrTitle('');
                   setCrContent('');
-                  notify('快捷话术已添加');
+                  notify(t('快捷话术已添加'));
                   void loadAll();
                 }}
                 className="space-y-2.5 text-sm"
@@ -1244,14 +1335,14 @@ export default function AdminPage() {
                 <div className="flex gap-2">
                   <input
                     className="w-32 border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
-                    placeholder="触发词 如 hi"
+                    placeholder={t('触发词 如 hi')}
                     value={crShortcut}
                     onChange={(e) => setCrShortcut(e.target.value)}
                     required
                   />
                   <input
                     className="flex-1 border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
-                    placeholder="标题 如 欢迎语"
+                    placeholder={t('标题 如 欢迎语')}
                     value={crTitle}
                     onChange={(e) => setCrTitle(e.target.value)}
                     required
@@ -1260,13 +1351,13 @@ export default function AdminPage() {
                 <textarea
                   rows={2}
                   className="w-full border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
-                  placeholder="回复正文…"
+                  placeholder={t('回复正文…')}
                   value={crContent}
                   onChange={(e) => setCrContent(e.target.value)}
                   required
                 />
                 <button type="submit" className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs">
-                  添加话术
+                  {t('添加话术')}
                 </button>
               </form>
               <div className="divide-y divide-slate-100">
@@ -1285,7 +1376,7 @@ export default function AdminPage() {
                       }}
                       className="text-red-500 hover:underline shrink-0"
                     >
-                      删除
+                      {t('删除')}
                     </button>
                   </div>
                 ))}
@@ -1293,7 +1384,7 @@ export default function AdminPage() {
             </div>
 
             <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-              <h2 className="font-semibold text-slate-900">会话标签</h2>
+              <h2 className="font-semibold text-slate-900">{t('会话标签')}</h2>
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
@@ -1303,14 +1394,14 @@ export default function AdminPage() {
                     body: JSON.stringify({ name: tagName, color: tagColor }),
                   });
                   setTagName('');
-                  notify('标签已添加');
+                  notify(t('标签已添加'));
                   void loadAll();
                 }}
                 className="flex gap-2"
               >
                 <input
                   className="flex-1 border border-slate-200 rounded-lg px-3 py-1.5 text-xs"
-                  placeholder="标签名 如 支付问题 / VIP / 技术故障"
+                  placeholder={t('标签名 如 支付问题 / VIP / 技术故障')}
                   value={tagName}
                   onChange={(e) => setTagName(e.target.value)}
                   required
@@ -1322,7 +1413,7 @@ export default function AdminPage() {
                   onChange={(e) => setTagColor(e.target.value)}
                 />
                 <button type="submit" className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs">
-                  添加
+                  {t('添加')}
                 </button>
               </form>
               <div className="flex flex-wrap gap-2">
@@ -1354,14 +1445,14 @@ export default function AdminPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5">
               <h2 className="font-semibold text-slate-900 mb-1">
-                {tgEditingId ? `编辑触发器 #${tgEditingId}` : '新增自动问候 / 触发器'}
+                {tgEditingId ? t('编辑触发器 #{id}', { id: tgEditingId }) : t('新增自动问候 / 触发器')}
               </h2>
               <p className="text-xs text-slate-500 mb-4">
-                访客已有进行中的会话时不再打扰；同一条规则默认每个访客只展示一次。
+                {t('访客已有进行中的会话时不再打扰；同一条规则默认每个访客只展示一次。')}
               </p>
               <form onSubmit={saveTrigger} className="space-y-3 text-sm">
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">所属站点</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">{t('所属站点')}</label>
                   <select
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
                     value={tgSiteId}
@@ -1375,10 +1466,10 @@ export default function AdminPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">规则名称</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">{t('规则名称')}</label>
                   <input
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
-                    placeholder="例如：首页欢迎语 / 价格页挽留"
+                    placeholder={t('例如：首页欢迎语 / 价格页挽留')}
                     value={tgName}
                     onChange={(e) => setTgName(e.target.value)}
                     required
@@ -1386,7 +1477,7 @@ export default function AdminPage() {
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-xs font-medium text-slate-600 mb-1">触发时机</label>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">{t('触发时机')}</label>
                     <select
                       className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
                       value={tgEvent}
@@ -1394,13 +1485,13 @@ export default function AdminPage() {
                     >
                       {(Object.keys(TRIGGER_EVENT_LABEL) as TriggerEvent[]).map((ev) => (
                         <option key={ev} value={ev}>
-                          {TRIGGER_EVENT_LABEL[ev]}
+                          {t(TRIGGER_EVENT_LABEL[ev])}
                         </option>
                       ))}
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-600 mb-1">延迟（秒）</label>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">{t('延迟（秒）')}</label>
                     <input
                       type="number"
                       min={0}
@@ -1415,7 +1506,7 @@ export default function AdminPage() {
                 {tgEvent === 'page' && (
                   <div>
                     <label className="block text-xs font-medium text-slate-600 mb-1">
-                      页面匹配（多个用换行或逗号分隔，* 匹配任意字符）
+                      {t('页面匹配（多个用换行或逗号分隔，* 匹配任意字符）')}
                     </label>
                     <textarea
                       rows={2}
@@ -1428,36 +1519,36 @@ export default function AdminPage() {
                   </div>
                 )}
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">问候语</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">{t('问候语')}</label>
                   <textarea
                     rows={3}
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
-                    placeholder="您好！有任何问题都可以直接问我～"
+                    placeholder={t('您好！有任何问题都可以直接问我～')}
                     value={tgMessage}
                     onChange={(e) => setTgMessage(e.target.value)}
                     required
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">显示的客服昵称（可选）</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">{t('显示的客服昵称（可选）')}</label>
                   <input
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
-                    placeholder="例如：小蛙"
+                    placeholder={t('例如：小蛙')}
                     value={tgAgentName}
                     onChange={(e) => setTgAgentName(e.target.value)}
                   />
                 </div>
                 <label className="flex items-center gap-2 text-xs text-slate-700">
                   <input type="checkbox" checked={tgAutoOpen} onChange={(e) => setTgAutoOpen(e.target.checked)} />
-                  触发时自动展开聊天窗口（否则只显示气泡）
+                  {t('触发时自动展开聊天窗口（否则只显示气泡）')}
                 </label>
                 <label className="flex items-center gap-2 text-xs text-slate-700">
                   <input type="checkbox" checked={tgOnce} onChange={(e) => setTgOnce(e.target.checked)} />
-                  每个访客只展示一次（取消勾选 = 每次浏览会话都展示）
+                  {t('每个访客只展示一次（取消勾选 = 每次浏览会话都展示）')}
                 </label>
                 <div className="flex gap-2">
                   <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm">
-                    {tgEditingId ? '保存修改' : '创建触发器'}
+                    {tgEditingId ? t('保存修改') : t('创建触发器')}
                   </button>
                   {tgEditingId && (
                     <button
@@ -1465,7 +1556,7 @@ export default function AdminPage() {
                       onClick={resetTriggerForm}
                       className="px-4 py-2 rounded-lg bg-white border border-slate-200 text-slate-600 text-sm"
                     >
-                      取消编辑
+                      {t('取消编辑')}
                     </button>
                   )}
                 </div>
@@ -1473,9 +1564,9 @@ export default function AdminPage() {
             </div>
 
             <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5">
-              <h2 className="font-semibold text-slate-900 mb-4">已配置的触发器</h2>
+              <h2 className="font-semibold text-slate-900 mb-4">{t('已配置的触发器')}</h2>
               {triggers.length === 0 && (
-                <p className="text-sm text-slate-400">还没有触发器，左侧可以创建第一条自动问候。</p>
+                <p className="text-sm text-slate-400">{t('还没有触发器，左侧可以创建第一条自动问候。')}</p>
               )}
               <div className="divide-y divide-slate-100">
                 {triggers.map((t) => (
@@ -1485,7 +1576,7 @@ export default function AdminPage() {
                         <span className="font-medium text-slate-800 text-sm">{t.name}</span>
                         <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">{t.siteName}</span>
                         <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-600">
-                          {TRIGGER_EVENT_LABEL[t.event]}
+                          {translate(TRIGGER_EVENT_LABEL[t.event])}
                           {t.event === 'exit' ? '' : ` · ${t.delaySec}s`}
                         </span>
                         {t.pageMatch && (
@@ -1493,11 +1584,11 @@ export default function AdminPage() {
                             {t.pageMatch.replace(/\n/g, ' | ')}
                           </span>
                         )}
-                        {t.autoOpen && <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">自动展开</span>}
+                        {t.autoOpen && <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">{translate('自动展开')}</span>}
                         <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
-                          {t.oncePerVisitor ? '每访客一次' : '每次会话'}
+                          {t.oncePerVisitor ? translate('每访客一次') : translate('每次会话')}
                         </span>
-                        {!t.enabled && <span className="px-2 py-0.5 rounded-full bg-red-50 text-red-600">已停用</span>}
+                        {!t.enabled && <span className="px-2 py-0.5 rounded-full bg-red-50 text-red-600">{translate('已停用')}</span>}
                       </div>
                       <div className="text-slate-600 mt-1 whitespace-pre-wrap break-words">
                         {t.agentName ? `${t.agentName}：` : ''}
@@ -1509,21 +1600,21 @@ export default function AdminPage() {
                         onClick={() => void patchTrigger(t.id, { enabled: !t.enabled })}
                         className="text-slate-600 hover:underline"
                       >
-                        {t.enabled ? '停用' : '启用'}
+                        {t.enabled ? translate('停用') : translate('启用')}
                       </button>
                       <button onClick={() => startEditTrigger(t)} className="text-blue-600 hover:underline">
-                        编辑
+                        {translate('编辑')}
                       </button>
                       <button
                         onClick={async () => {
                           await fetch(`/api/admin/triggers/${t.id}`, { method: 'DELETE' });
                           if (tgEditingId === t.id) resetTriggerForm();
-                          notify('触发器已删除');
+                          notify(translate('触发器已删除'));
                           void loadAll();
                         }}
                         className="text-red-500 hover:underline"
                       >
-                        删除
+                        {translate('删除')}
                       </button>
                     </div>
                   </div>

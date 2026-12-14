@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import { signJwt, verifyJwt } from './crypto';
 import { queryOne } from './db';
+import { resolveSecret } from './install-config';
 
 export const SESSION_COOKIE = 'waachat_sid';
 const SESSION_TTL = 60 * 60 * 24 * 14; // 14 days
@@ -12,10 +13,14 @@ export interface AgentUser {
   role: 'owner' | 'admin' | 'agent';
   status: 'online' | 'away' | 'offline';
   maxConcurrentChats: number;
+  /** V1.6：头像地址 */
+  avatarUrl?: string;
+  /** V1.6：是否显示头像 */
+  showAvatar?: boolean;
 }
 
 function getSessionSecret(): string {
-  return process.env.SESSION_SECRET || process.env.MASTER_KEY || 'waachat-session-secret';
+  return resolveSecret('SESSION_SECRET');
 }
 
 export function createAgentToken(agentId: number, role: string): string {
@@ -53,8 +58,10 @@ export async function getCurrentAgent(): Promise<AgentUser | null> {
     status: 'online' | 'away' | 'offline';
     max_concurrent_chats: number;
     is_active: number;
+    avatar_url: string;
+    show_avatar: number;
   }>(
-    'SELECT id, username, display_name, role, status, max_concurrent_chats, is_active FROM lc_agents WHERE id = ? LIMIT 1',
+    'SELECT id, username, display_name, role, status, max_concurrent_chats, is_active, avatar_url, show_avatar FROM lc_agents WHERE id = ? LIMIT 1',
     [payload.sub],
   );
   if (!row || !row.is_active) return null;
@@ -65,6 +72,8 @@ export async function getCurrentAgent(): Promise<AgentUser | null> {
     role: row.role,
     status: row.status,
     maxConcurrentChats: row.max_concurrent_chats,
+    avatarUrl: row.avatar_url || '',
+    showAvatar: row.show_avatar === null || row.show_avatar === undefined ? true : Boolean(row.show_avatar),
   };
 }
 

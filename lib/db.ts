@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import mysql, { type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from 'mysql2/promise';
 import { runMigrations } from './migrations';
+import { resolveDbConfig } from './install-config';
 
 export type DbParam = string | number | boolean | null | Date | Buffer;
 
@@ -12,12 +13,14 @@ const globalForDb = globalThis as unknown as {
 
 export function getPool(): Pool {
   if (!globalForDb.__waachatPool) {
+    // V1.6：连接参数优先取安装向导写入的 install.json，其次环境变量
+    const cfg = resolveDbConfig();
     globalForDb.__waachatPool = mysql.createPool({
-      host: process.env.MYSQL_HOST || '127.0.0.1',
-      port: Number(process.env.MYSQL_PORT || 3306),
-      database: process.env.MYSQL_DATABASE || 'waachat',
-      user: process.env.MYSQL_USER || 'waachat',
-      password: process.env.MYSQL_PASSWORD || '',
+      host: cfg.host,
+      port: Number(cfg.port) || 3306,
+      database: cfg.database,
+      user: cfg.user,
+      password: cfg.password,
       waitForConnections: true,
       connectionLimit: 15,
       queueLimit: 0,
@@ -26,6 +29,23 @@ export function getPool(): Pool {
     });
   }
   return globalForDb.__waachatPool;
+}
+
+/**
+ * 断开并丢弃当前连接池（安装向导写完新配置后调用）。
+ * 下一次 query() 会用新参数重新建池。
+ */
+export async function resetDbPool(): Promise<void> {
+  const pool = globalForDb.__waachatPool;
+  globalForDb.__waachatPool = undefined;
+  globalForDb.__waachatSchemaReady = undefined;
+  if (pool) {
+    try {
+      await pool.end();
+    } catch {
+      /* ignore */
+    }
+  }
 }
 
 export async function ensureSchema(): Promise<void> {

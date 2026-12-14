@@ -41,6 +41,10 @@ export interface MessageRecord {
   editedAt: string | null;
   recalledAt: string | null;
   createdAt: string;
+  /** 客服头像（V1.6）：仅 senderType='agent' 且该客服开启「显示头像」时有值 */
+  senderAvatarUrl?: string | null;
+  /** 该客服是否开启了「显示头像」 */
+  senderShowAvatar?: boolean;
 }
 
 export interface TagRecord {
@@ -418,10 +422,14 @@ export async function queryConversations(opts: {
 }
 
 export async function listMessages(conversationId: number, includeInternal = false): Promise<MessageRecord[]> {
+  // V1.6：LEFT JOIN lc_agents 带出客服头像与「显示头像」开关
   const rows = await query<MessageRow>(
-    `SELECT * FROM lc_messages
-     WHERE conversation_id = ? ${includeInternal ? '' : 'AND is_internal_note = 0'}
-     ORDER BY id ASC
+    `SELECT m.*, a.avatar_url AS sender_avatar_url, a.show_avatar AS sender_show_avatar
+     FROM lc_messages m
+     LEFT JOIN lc_agents a
+       ON m.sender_type = 'agent' AND a.id = CAST(m.sender_id AS UNSIGNED)
+     WHERE m.conversation_id = ? ${includeInternal ? '' : 'AND m.is_internal_note = 0'}
+     ORDER BY m.id ASC
      LIMIT 500`,
     [conversationId],
   );
@@ -442,6 +450,8 @@ type MessageRow = {
   edited_at: string | null;
   recalled_at: string | null;
   created_at: string;
+  sender_avatar_url?: string | null;
+  sender_show_avatar?: number | null;
 };
 
 function mapMessageRow(r: MessageRow): MessageRecord {
@@ -461,6 +471,10 @@ function mapMessageRow(r: MessageRow): MessageRecord {
     editedAt: r.edited_at ?? null,
     recalledAt: r.recalled_at ?? null,
     createdAt: r.created_at,
+    senderAvatarUrl: r.sender_avatar_url || null,
+    senderShowAvatar: r.sender_show_avatar === null || r.sender_show_avatar === undefined
+      ? true
+      : Boolean(r.sender_show_avatar),
   };
 }
 

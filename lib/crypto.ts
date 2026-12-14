@@ -7,9 +7,10 @@ import {
   scryptSync,
   timingSafeEqual,
 } from 'node:crypto';
+import { resolveSecret } from './install-config';
 
 function getMasterKey(): Buffer {
-  const raw = process.env.MASTER_KEY || process.env.SESSION_SECRET || 'waachat-dev-insecure-key';
+  const raw = resolveSecret('MASTER_KEY');
   return createHash('sha256').update(raw).digest();
 }
 
