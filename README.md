@@ -167,17 +167,22 @@ cd /root/app-waachat
 
 ## 四、客服头像
 
-后台「客服账号」tab 里，每个客服都能：
+后台「客服账号」tab 里，点客服的「**选择头像**」展开选择器：
 
-- **上传 / 更换头像**（png / jpg / webp / gif，走 `POST /api/admin/upload`，需管理员登录）；
-- **移除头像**；
-- 勾选 / 取消「**显示客服头像**」。
+| 选项 | 说明 |
+|---|---|
+| **本站 LOGO**（默认） | 第一个预设，`public/avatars/default.png`；**没设置过头像的客服默认就是它** |
+| 7 个备用头像 | `public/avatars/avatar-1..7.png`，渐变底 + 白色人像剪影，圆形裁切友好 |
+| 自定义上传 | png / jpg / webp / gif，走 `POST /api/admin/upload`（需管理员登录） |
+
+另外每个客服都有独立的「**显示客服头像**」开关。
 
 规则：
 
 - 关掉「显示客服头像」→ 工作台与访客侧**完全不渲染**任何头像；
-- 开着但没设头像 → 渲染昵称首字的圆形色块；
-- 头像地址存在 `lc_agents.avatar_url`（`lc_agents.show_avatar` 控制开关），老库由 `lib/migrations.ts` 自动补列。
+- 头像地址存在 `lc_agents.avatar_url`（`lc_agents.show_avatar` 控制开关）；
+  **空串 = 用默认头像（LOGO）**，所以老客服无需迁移就会自动显示 LOGO；
+- 预设头像是**项目内置资源**，任何部署开箱即用；重新生成：`node scripts/generate-avatars.mjs`。
 
 ---
 

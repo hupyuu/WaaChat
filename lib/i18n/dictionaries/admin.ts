@@ -315,4 +315,11 @@ export const adminEn: Dictionary = {
     'Resolution rate = conversations created within the period and marked as resolved / conversations created within the period; "resolved in period" counts the conversations whose resolution time falls inside the period.',
   '时区以数据库服务器为准（东八区），日期为闭区间。':
     'The database server time zone (UTC+8) is authoritative; dates are inclusive on both ends.',
+  '选择头像': 'Choose avatar',
+  '收起头像': 'Collapse',
+  '默认头像为本站 LOGO，也可从预设里选一个，或自定义上传：':
+    'The site logo is the default avatar — pick a preset or upload your own:',
+  '自定义上传': 'Upload custom',
+  '支持 png / jpg / webp / gif；不上传自定义头像时使用默认 LOGO。':
+    'png / jpg / webp / gif supported; without a custom upload the default logo is used.',
 };

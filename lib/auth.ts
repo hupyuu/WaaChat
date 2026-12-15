@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { signJwt, verifyJwt } from './crypto';
 import { queryOne } from './db';
 import { resolveSecret } from './install-config';
+import { resolveAvatarUrl } from './avatars';
 
 export const SESSION_COOKIE = 'waachat_sid';
 const SESSION_TTL = 60 * 60 * 24 * 14; // 14 days
@@ -72,7 +73,7 @@ export async function getCurrentAgent(): Promise<AgentUser | null> {
     role: row.role,
     status: row.status,
     maxConcurrentChats: row.max_concurrent_chats,
-    avatarUrl: row.avatar_url || '',
+    avatarUrl: resolveAvatarUrl(row.avatar_url),
     showAvatar: row.show_avatar === null || row.show_avatar === undefined ? true : Boolean(row.show_avatar),
   };
 }

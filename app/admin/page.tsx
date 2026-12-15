@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { BASE_PATH, withBase } from '@/lib/base-path';
 import { BrandLogo } from '@/components/brand-logo';
+import { DEFAULT_AVATAR_URL, PRESET_AVATARS } from '@/lib/avatars';
 import { LanguageSwitcher } from '@/components/language-switcher';
 import { useI18n } from '@/components/i18n-provider';
 
@@ -383,6 +384,8 @@ export default function AdminPage() {
   const [sites, setSites] = useState<SiteItem[]>([]);
   const [channels, setChannels] = useState<ChannelItem[]>([]);
   const [agents, setAgents] = useState<AgentItem[]>([]);
+  /** V1.7：当前展开头像选择器的客服 id（null = 都收起） */
+  const [avatarPicker, setAvatarPicker] = useState<number | null>(null);
   const [canned, setCanned] = useState<CannedItem[]>([]);
   const [tags, setTags] = useState<TagItem[]>([]);
   const [triggers, setTriggers] = useState<TriggerItem[]>([]);
@@ -1204,19 +1207,13 @@ export default function AdminPage() {
               {agents.map((a) => (
                 <div key={a.id} className="p-4 flex items-start justify-between text-sm gap-3">
                   <div className="flex items-start gap-3 min-w-0">
-                    {/* V1.6：头像预览（无头像时用昵称首字） */}
-                    {a.avatarUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={withBase(a.avatarUrl)}
-                        alt={a.displayName}
-                        className="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0"
-                      />
-                    ) : (
-                      <span className="w-10 h-10 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-sm font-semibold shrink-0">
-                        {(a.displayName || a.username || '?').slice(0, 1).toUpperCase()}
-                      </span>
-                    )}
+                    {/* V1.7：头像预览（默认 = 本站 LOGO） */}
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={withBase(a.avatarUrl || DEFAULT_AVATAR_URL)}
+                      alt={a.displayName}
+                      className="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0 bg-white"
+                    />
                     <div className="min-w-0">
                     <div className="font-medium text-slate-900">
                       {a.displayName} <span className="text-xs text-slate-400">(@{a.username})</span>
@@ -1241,20 +1238,12 @@ export default function AdminPage() {
                           if (f) await uploadAgentAvatar(a.id, f);
                         }}
                       />
-                      <label
-                        htmlFor={`avatar-input-${a.id}`}
-                        className="text-[11px] px-2 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer"
+                      <button
+                        onClick={() => setAvatarPicker(avatarPicker === a.id ? null : a.id)}
+                        className="text-[11px] px-2 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
                       >
-                        {a.avatarUrl ? t('更换头像') : t('上传头像')}
-                      </label>
-                      {a.avatarUrl && (
-                        <button
-                          onClick={() => void patchAgent(a.id, { avatarUrl: '' }, '头像已移除')}
-                          className="text-[11px] px-2 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
-                        >
-                          {t('移除头像')}
-                        </button>
-                      )}
+                        {avatarPicker === a.id ? t('收起头像') : t('选择头像')}
+                      </button>
                       <label className="text-[11px] text-slate-500 flex items-center gap-1.5 cursor-pointer select-none">
                         <input
                           type="checkbox"
@@ -1265,6 +1254,43 @@ export default function AdminPage() {
                         {t('显示客服头像')}
                       </label>
                     </div>
+
+                    {/* V1.7：预设头像选择器（默认 = 本站 LOGO，另 7 个备用 + 自定义上传） */}
+                    {avatarPicker === a.id && (
+                      <div className="mt-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <div className="text-[11px] text-slate-500 mb-2">
+                          {t('默认头像为本站 LOGO，也可从预设里选一个，或自定义上传：')}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {PRESET_AVATARS.map((p) => {
+                            const active = (a.avatarUrl || DEFAULT_AVATAR_URL) === p.url;
+                            return (
+                              <button
+                                key={p.url}
+                                title={p.label}
+                                onClick={() => void patchAgent(a.id, { avatarUrl: p.url }, '头像已更新')}
+                                className={`w-10 h-10 rounded-full overflow-hidden border-2 transition ${
+                                  active ? 'border-blue-500 ring-2 ring-blue-100' : 'border-slate-200 hover:border-slate-400'
+                                }`}
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img src={withBase(p.url)} alt={p.label} className="w-full h-full object-cover" />
+                              </button>
+                            );
+                          })}
+                          <label
+                            htmlFor={`avatar-input-${a.id}`}
+                            title={t('自定义上传')}
+                            className="w-10 h-10 rounded-full border-2 border-dashed border-slate-300 hover:border-blue-400 flex items-center justify-center text-slate-400 text-lg cursor-pointer bg-white"
+                          >
+                            +
+                          </label>
+                        </div>
+                        <div className="text-[11px] text-slate-400 mt-2">
+                          {t('支持 png / jpg / webp / gif；不上传自定义头像时使用默认 LOGO。')}
+                        </div>
+                      </div>
+                    )}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">

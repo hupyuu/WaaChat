@@ -1,5 +1,6 @@
 import { hashPassword, verifyPassword } from '../crypto';
 import { execute, query, queryOne } from '../db';
+import { resolveAvatarUrl } from '../avatars';
 
 export interface AgentRow {
   id: number;
@@ -55,7 +56,8 @@ export function toAgentPublic(row: AgentRow): AgentPublic {
     status: row.status,
     maxConcurrentChats: row.max_concurrent_chats,
     isActive: Boolean(row.is_active),
-    avatarUrl: row.avatar_url || '',
+    // 空串 = 没自定义过 → 展示时回落到「默认头像（本站 LOGO）」
+    avatarUrl: resolveAvatarUrl(row.avatar_url),
     showAvatar: row.show_avatar === null || row.show_avatar === undefined ? true : Boolean(row.show_avatar),
     imIdentities: parseJsonObj(row.im_identities_json),
     createdAt: row.created_at,

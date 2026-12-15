@@ -1,6 +1,7 @@
 import { randomHex } from '../crypto';
 import { execute, query, queryOne } from '../db';
 import { listParticipantsByConversations, type ParticipantRecord } from './participants';
+import { resolveAvatarUrl } from '../avatars';
 
 export type MessageSource = 'web' | 'desk' | 'dingtalk' | 'wecom' | 'telegram' | 'feishu' | 'slack';
 
@@ -471,7 +472,8 @@ function mapMessageRow(r: MessageRow): MessageRecord {
     editedAt: r.edited_at ?? null,
     recalledAt: r.recalled_at ?? null,
     createdAt: r.created_at,
-    senderAvatarUrl: r.sender_avatar_url || null,
+    // 只有客服消息带头像；空值 → 默认头像（本站 LOGO）
+    senderAvatarUrl: r.sender_type === 'agent' ? resolveAvatarUrl(r.sender_avatar_url) : null,
     senderShowAvatar: r.sender_show_avatar === null || r.sender_show_avatar === undefined
       ? true
       : Boolean(r.sender_show_avatar),
