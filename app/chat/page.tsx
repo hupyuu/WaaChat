@@ -7,6 +7,7 @@ import { useI18n } from '@/components/i18n-provider';
 import { EmojiPicker } from '@/components/emoji-picker';
 import { BrandLogo } from '@/components/brand-logo';
 import { AgentAvatar } from '@/components/agent-avatar';
+import { IconClose, IconPaperclip, IconSend, IconSmile } from '@/components/icons';
 
 interface Attachment {
   url: string;
@@ -56,6 +57,9 @@ interface SessionData {
       welcomeMessage: string;
       /** V1.5 · 批次 7：非营业时间横幅文案 */
       offlineMessage?: string;
+      headerStyle?: 'gradient' | 'solid';
+      showAgentAvatars?: boolean;
+      brandPoweredBy?: boolean;
     };
     /** V1.5 · 批次 7：营业时间原始配置 + 服务端算好的当前状态 */
     businessHours?: unknown;
@@ -65,6 +69,14 @@ interface SessionData {
       summary: string;
       nextOpenAt?: string | null;
     };
+    agents?: Array<{
+      id: number;
+      displayName: string;
+      avatarUrl?: string;
+      showAvatar?: boolean;
+      status: string;
+    }>;
+    onlineCount?: number;
   };
   visitor: {
     id: number;
@@ -558,6 +570,15 @@ function ChatInner() {
   };
 
   const primary = session?.site.widgetConfig.primaryColor || '#2563eb';
+  const headerStyle = session?.site.widgetConfig.headerStyle || 'gradient';
+  const showHeaderAvatars = session?.site.widgetConfig.showAgentAvatars !== false;
+  const showPoweredBy = session?.site.widgetConfig.brandPoweredBy !== false;
+  const headerAgents = session?.site.agents ?? [];
+  const isOnline = !session?.site.business?.offline;
+  const headerBg =
+    headerStyle === 'solid'
+      ? { backgroundColor: primary }
+      : { background: `linear-gradient(135deg, ${primary} 0%, ${primary}d9 100%)` };
 
   /** 正在输入的客服名（同一客服只显示一次） */
   const typingNames = Array.from(new Set(Object.values(agentTyping).map((v) => v.name)));
@@ -578,24 +599,47 @@ function ChatInner() {
   return (
     <div className="h-screen flex flex-col bg-white">
       <div
-        className="px-4 py-3 text-white flex items-center justify-between shrink-0"
-        style={{ backgroundColor: primary }}
+        className="px-4 py-3.5 text-white flex items-center justify-between shrink-0 shadow-sm relative overflow-hidden"
+        style={headerBg}
       >
-        <div>
-          <div className="font-semibold text-sm flex items-center gap-2">
-            <BrandLogo size={20} className="rounded" />
-            <span>{session?.site.widgetConfig.title || t('在线客服')}</span>
-            {session?.conversation.ticketNo && (
-              <span className="text-[11px] bg-white/20 px-1.5 py-0.5 rounded">#{session.conversation.ticketNo}</span>
-            )}
+        <div className="flex items-center gap-3 min-w-0">
+          {showHeaderAvatars && headerAgents.length > 0 ? (
+            <div className="flex items-center -space-x-2 shrink-0" data-testid="header-agent-avatars">
+              {headerAgents.slice(0, 3).map((a) => (
+                <div key={a.id} className="ring-2 ring-white/80 rounded-full bg-white">
+                  <AgentAvatar name={a.displayName} url={a.avatarUrl} show={a.showAvatar !== false} size={30} />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="p-1 rounded-xl bg-white/15 shrink-0">
+              <BrandLogo size={24} className="rounded-lg" />
+            </div>
+          )}
+          <div className="min-w-0">
+            <div className="font-semibold text-sm flex items-center gap-1.5 truncate">
+              <span className="truncate">{session?.site.widgetConfig.title || t('在线客服')}</span>
+              {session?.conversation.ticketNo && (
+                <span className="text-[10px] font-medium bg-white/20 backdrop-blur-xs px-1.5 py-0.5 rounded-md shrink-0">
+                  #{session.conversation.ticketNo}
+                </span>
+              )}
+            </div>
+            <div className="text-[11px] text-white/90 flex items-center gap-1.5 mt-0.5 truncate">
+              <span
+                className={`inline-block w-1.5 h-1.5 rounded-full shrink-0 ${
+                  isOnline ? 'bg-emerald-300 shadow-[0_0_6px_rgba(110,231,183,0.9)]' : 'bg-slate-300'
+                }`}
+              />
+              <span className="truncate">{session?.site.widgetConfig.subtitle || t('实时在线为您解答')}</span>
+            </div>
           </div>
-          <div className="text-xs text-white/85">{session?.site.widgetConfig.subtitle || t('实时在线为您解答')}</div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
           {session?.conversation.status === 'resolved' && (
             <button
               onClick={() => void initSession(true)}
-              className="text-xs bg-white/20 hover:bg-white/30 px-2.5 py-1 rounded-md"
+              className="text-xs bg-white/20 hover:bg-white/30 px-2.5 py-1 rounded-lg font-medium transition-colors"
             >
               {t('新对话')}
             </button>
@@ -603,10 +647,10 @@ function ChatInner() {
           {isEmbed && (
             <button
               onClick={() => window.parent.postMessage({ source: 'waachat', type: 'close' }, '*')}
-              className="w-7 h-7 rounded-full hover:bg-white/20 flex items-center justify-center text-lg leading-none"
+              className="w-7 h-7 rounded-full hover:bg-white/20 flex items-center justify-center transition-colors"
               aria-label={t('关闭')}
             >
-              ×
+              <IconClose size={16} />
             </button>
           )}
         </div>
@@ -781,18 +825,26 @@ function ChatInner() {
 
       {/* V1.5 · 批次 5：客服「正在输入」提示（放在输入框上方，不占消息流） */}
       {typingNames.length > 0 && (
-        <div className="px-4 py-1 text-[11px] text-slate-500 bg-white border-t border-slate-100" aria-live="polite">
-          {t('{names} 正在输入…', { names: typingNames.join(locale === 'en' ? ', ' : '、') })}
+        <div
+          className="px-4 py-1.5 text-[11px] text-slate-500 bg-white border-t border-slate-100 flex items-center gap-2"
+          aria-live="polite"
+        >
+          <span className="inline-flex items-center gap-0.5 text-slate-400">
+            <span className="waa-typing-dot" />
+            <span className="waa-typing-dot" />
+            <span className="waa-typing-dot" />
+          </span>
+          <span>{t('{names} 正在输入…', { names: typingNames.join(locale === 'en' ? ', ' : '、') })}</span>
         </div>
       )}
 
-      <div className="p-3 border-t border-slate-200 bg-white shrink-0 relative">
+      <div className="px-3 pt-2.5 pb-2 border-t border-slate-200/80 bg-white shrink-0 relative">
         {showEmoji && (
-          <div className="absolute bottom-full left-3 mb-2 z-20">
+          <div className="absolute bottom-full left-3 mb-2 z-20 waa-fade-up">
             <EmojiPicker onPick={insertEmoji} />
           </div>
         )}
-        <div className="flex items-end gap-2">
+        <div className="flex items-end gap-1.5 rounded-2xl border border-slate-200/90 bg-slate-50/70 focus-within:bg-white focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-500/15 transition-all p-1.5">
           <input
             ref={fileRef}
             type="file"
@@ -808,27 +860,30 @@ function ChatInner() {
             type="button"
             disabled={uploading}
             onClick={() => fileRef.current?.click()}
-            className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 text-sm shrink-0"
+            className="p-2 rounded-xl text-slate-500 hover:text-slate-700 hover:bg-slate-200/60 transition-colors shrink-0"
             title={t('发送图片/文件')}
+            aria-label={t('发送图片/文件')}
           >
-            {uploading ? '…' : '📎'}
+            {uploading ? <span className="text-xs px-0.5">…</span> : <IconPaperclip size={17} />}
           </button>
           <button
             type="button"
             aria-label={t('表情')}
             aria-expanded={showEmoji}
             onClick={() => setShowEmoji((v) => !v)}
-            className={`p-2 rounded-lg text-sm shrink-0 ${
-              showEmoji ? 'bg-slate-200 text-slate-700' : 'text-slate-500 hover:bg-slate-100'
+            className={`p-2 rounded-xl transition-colors shrink-0 ${
+              showEmoji
+                ? 'bg-slate-200 text-slate-800'
+                : 'text-slate-500 hover:text-slate-700 hover:bg-slate-200/60'
             }`}
             title={t('插入表情')}
           >
-            😊
+            <IconSmile size={17} />
           </button>
           <textarea
             ref={inputRef}
-            rows={2}
-            className="flex-1 resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            rows={1}
+            className="flex-1 resize-none bg-transparent px-1.5 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none max-h-24"
             placeholder={t('输入消息，Enter 发送（支持粘贴截图）…')}
             value={text}
             onChange={(e) => {
@@ -854,12 +909,18 @@ function ChatInner() {
             type="button"
             disabled={sending || !text.trim()}
             onClick={() => void sendMessage(text)}
-            className="px-4 py-2 rounded-xl text-white text-sm font-medium shrink-0 disabled:opacity-50"
+            className="h-9 px-3.5 rounded-xl text-white text-xs font-medium shrink-0 inline-flex items-center gap-1.5 shadow-xs transition-all hover:opacity-95 active:scale-95 disabled:opacity-40"
             style={{ backgroundColor: primary }}
           >
-            {t('发送')}
+            <IconSend size={14} />
+            <span>{t('发送')}</span>
           </button>
         </div>
+        {showPoweredBy && (
+          <div className="text-center text-[10px] text-slate-400 mt-1.5 select-none">
+            Powered by <span className="font-medium text-slate-500">WaaChat</span>
+          </div>
+        )}
       </div>
 
       {/* V1.5 · 批次 7：离线留言表单弹窗 */}

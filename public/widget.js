@@ -16,20 +16,30 @@
 
   var open = false;
   var unread = 0;
+  var launcherStyle = 'circle';
+  var launcherText = '在线咨询';
+  var eyeCatcherEnabled = false;
+  var eyeCatcherText = '';
+  var eyeDismissedKey = 'waachat_eye_dismissed_' + siteKey;
 
   var root = document.createElement('div');
   root.id = 'waachat-widget-root';
   root.style.cssText =
     'position:fixed;bottom:20px;' +
     pos +
-    ':20px;z-index:2147483000;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
+    ':20px;z-index:2147483000;font-family:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,sans-serif;' +
+    'display:flex;flex-direction:column;align-items:' +
+    (pos === 'right' ? 'flex-end' : 'flex-start') +
+    ';';
 
   var panel = document.createElement('div');
   panel.id = 'waachat-widget-panel';
   panel.style.cssText =
-    'display:none;width:380px;max-width:calc(100vw - 24px);height:580px;max-height:calc(100vh - 96px);' +
-    'margin-bottom:12px;border-radius:16px;overflow:hidden;box-shadow:0 20px 50px rgba(15,23,42,.22);' +
-    'border:1px solid rgba(15,23,42,.08);background:#fff;';
+    'display:none;width:392px;max-width:calc(100vw - 24px);height:610px;max-height:calc(100vh - 96px);' +
+    'margin-bottom:14px;border-radius:20px;overflow:hidden;' +
+    'box-shadow:0 24px 60px -12px rgba(15,23,42,.26),0 4px 16px rgba(15,23,42,.08);' +
+    'border:1px solid rgba(15,23,42,.08);background:#fff;' +
+    'opacity:0;transform:translateY(10px) scale(.98);transition:opacity .2s cubic-bezier(.16,1,.3,1),transform .2s cubic-bezier(.16,1,.3,1);';
 
   var iframe = null;
 
@@ -380,24 +390,25 @@
   }
 
   // ------------------------------------------------------------------
-  // 邀请气泡 + 未读角标
+  // 邀请气泡 + Eye-catcher + 启动按钮 + 未读角标
   // ------------------------------------------------------------------
   var bubble = document.createElement('div');
   bubble.id = 'waachat-widget-bubble';
   bubble.style.cssText =
-    'display:none;cursor:pointer;max-width:280px;margin-bottom:12px;padding:10px 12px;border-radius:14px;' +
-    'background:#fff;box-shadow:0 10px 30px rgba(15,23,42,.18);border:1px solid rgba(15,23,42,.06);' +
-    'font-size:13px;line-height:1.5;color:#0f172a;';
+    'display:none;cursor:pointer;max-width:290px;margin-bottom:12px;padding:12px 14px;border-radius:16px;' +
+    'background:#fff;box-shadow:0 12px 32px rgba(15,23,42,.16),0 2px 6px rgba(15,23,42,.06);' +
+    'border:1px solid rgba(15,23,42,.06);font-size:13px;line-height:1.5;color:#0f172a;position:relative;';
   var bubbleHtml = '';
 
   function showBubble(name, text) {
     if (open) return;
+    hideEyeCatcher();
     var safeName = String(name).replace(/[<&>]/g, '');
     var safeText = String(text).replace(/[<&>]/g, '');
     bubbleHtml =
       '<div style="font-weight:600;font-size:12px;color:' +
       color +
-      ';margin-bottom:2px;">' +
+      ';margin-bottom:3px;">' +
       safeName +
       '</div><div style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;">' +
       safeText +
@@ -410,27 +421,111 @@
     bubble.style.display = 'none';
   }
 
+  // Eye-catcher 悬浮引导条（独立站 / 电商促聊）
+  var eyeCatcher = document.createElement('div');
+  eyeCatcher.id = 'waachat-widget-eyecatcher';
+  eyeCatcher.style.cssText =
+    'display:none;cursor:pointer;max-width:270px;margin-bottom:10px;padding:10px 30px 10px 14px;border-radius:14px;' +
+    'background:#fff;box-shadow:0 10px 28px rgba(15,23,42,.14),0 2px 6px rgba(15,23,42,.05);' +
+    'border:1px solid rgba(15,23,42,.07);font-size:13px;line-height:1.45;color:#0f172a;position:relative;';
+  var eyeClose = document.createElement('button');
+  eyeClose.type = 'button';
+  eyeClose.setAttribute('aria-label', '关闭提示');
+  eyeClose.textContent = '×';
+  eyeClose.style.cssText =
+    'position:absolute;top:6px;right:6px;width:20px;height:20px;border:none;border-radius:9999px;' +
+    'background:transparent;color:#94a3b8;font-size:15px;line-height:20px;cursor:pointer;padding:0;';
+  eyeClose.addEventListener('click', function (e) {
+    e.stopPropagation();
+    hideEyeCatcher();
+    try {
+      window.sessionStorage.setItem(eyeDismissedKey, '1');
+    } catch (err) {
+      /* ignore */
+    }
+  });
+  var eyeTextNode = document.createElement('div');
+  eyeCatcher.appendChild(eyeTextNode);
+  eyeCatcher.appendChild(eyeClose);
+  eyeCatcher.addEventListener('click', function () {
+    setOpen(true);
+  });
+
+  function showEyeCatcher() {
+    if (open || !eyeCatcherEnabled || !eyeCatcherText) return;
+    if (bubble.style.display === 'block') return;
+    try {
+      if (window.sessionStorage.getItem(eyeDismissedKey) === '1') return;
+    } catch (e) {
+      /* ignore */
+    }
+    eyeTextNode.textContent = eyeCatcherText;
+    eyeCatcher.style.display = 'block';
+  }
+
+  function hideEyeCatcher() {
+    eyeCatcher.style.display = 'none';
+  }
+
+  var CHAT_SVG =
+    '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>';
+  var CLOSE_SVG =
+    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<polyline points="6 9 12 15 18 9"></polyline></svg>';
+
   var btn = document.createElement('button');
   btn.id = 'waachat-widget-btn';
   btn.type = 'button';
   btn.setAttribute('aria-label', '打开在线客服');
-  btn.style.cssText =
-    'position:relative;width:56px;height:56px;border-radius:9999px;border:none;cursor:pointer;' +
-    'background:' +
-    color +
-    ';color:#fff;box-shadow:0 8px 24px rgba(37,99,235,.35);display:flex;align-items:center;justify-content:center;' +
-    'transition:transform .15s ease;margin-' +
-    (pos === 'right' ? 'left' : 'right') +
-    ':auto;';
-  btn.innerHTML =
-    '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-    '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>';
+
+  var btnIcon = document.createElement('span');
+  btnIcon.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;';
+  btnIcon.innerHTML = CHAT_SVG;
+
+  var btnLabel = document.createElement('span');
+  btnLabel.style.cssText = 'display:none;font-size:14px;font-weight:600;margin-left:8px;white-space:nowrap;';
 
   var badge = document.createElement('span');
   badge.style.cssText =
     'display:none;position:absolute;top:-4px;right:-4px;min-width:20px;height:20px;padding:0 5px;' +
-    'border-radius:9999px;background:#ef4444;color:#fff;font-size:11px;font-weight:700;line-height:20px;text-align:center;';
+    'border-radius:9999px;background:#ef4444;color:#fff;font-size:11px;font-weight:700;line-height:20px;text-align:center;' +
+    'box-shadow:0 2px 6px rgba(239,68,68,.45);';
+
+  btn.appendChild(btnIcon);
+  btn.appendChild(btnLabel);
   btn.appendChild(badge);
+
+  function applyLauncherStyle() {
+    var isPill = launcherStyle === 'pill' && !open;
+    btn.style.cssText =
+      'position:relative;height:54px;' +
+      (isPill ? 'padding:0 20px 0 16px;' : 'width:54px;padding:0;') +
+      'border-radius:9999px;border:none;cursor:pointer;' +
+      'background:linear-gradient(135deg,' +
+      color +
+      ' 0%,' +
+      color +
+      'dd 100%);color:#fff;' +
+      'box-shadow:0 10px 26px -4px rgba(15,23,42,.32),0 4px 12px rgba(15,23,42,.12);' +
+      'display:inline-flex;align-items:center;justify-content:center;' +
+      'transition:transform .16s ease,box-shadow .16s ease,padding .16s ease;';
+    btnIcon.innerHTML = open ? CLOSE_SVG : CHAT_SVG;
+    if (isPill && launcherText) {
+      btnLabel.textContent = launcherText;
+      btnLabel.style.display = 'inline';
+    } else {
+      btnLabel.style.display = 'none';
+    }
+  }
+  applyLauncherStyle();
+
+  btn.addEventListener('mouseenter', function () {
+    btn.style.transform = 'scale(1.04)';
+  });
+  btn.addEventListener('mouseleave', function () {
+    btn.style.transform = 'scale(1)';
+  });
 
   function renderBadge() {
     if (unread > 0) {
@@ -448,17 +543,60 @@
 
   function setOpen(next) {
     open = next;
-    if (open) ensureIframe();
-    panel.style.display = open ? 'block' : 'none';
+    applyLauncherStyle();
     if (open) {
+      ensureIframe();
+      panel.style.display = 'block';
+      requestAnimationFrame(function () {
+        panel.style.opacity = '1';
+        panel.style.transform = 'translateY(0) scale(1)';
+      });
       unread = 0;
       renderBadge();
       hideBubble();
-      // 面板可能早就创建过：把还没送达的自动问候补发一次（iframe 全新创建时由 load 事件送达）
+      hideEyeCatcher();
       window.setTimeout(function () {
-          postGreeting();
-        }, 0);
+        postGreeting();
+      }, 0);
+    } else {
+      panel.style.opacity = '0';
+      panel.style.transform = 'translateY(10px) scale(.98)';
+      window.setTimeout(function () {
+        if (!open) panel.style.display = 'none';
+      }, 180);
     }
+  }
+
+  // 拉取站点远端挂件主题配置（颜色、位置、按钮样式、Eye-catcher）
+  function loadWidgetConfig() {
+    if (!window.fetch) return;
+    window
+      .fetch(baseUrl + '/api/chat/widget-config?siteKey=' + enc(siteKey))
+      .then(function (r) {
+        return r.json();
+      })
+      .then(function (json) {
+        if (!json || !json.ok || !json.data || !json.data.widgetConfig) return;
+        var wc = json.data.widgetConfig;
+        if (wc.primaryColor && !script.getAttribute('data-color')) color = wc.primaryColor;
+        if ((wc.position === 'left' || wc.position === 'right') && !script.getAttribute('data-position')) {
+          pos = wc.position;
+          root.style.left = pos === 'left' ? '20px' : 'auto';
+          root.style.right = pos === 'right' ? '20px' : 'auto';
+          root.style.alignItems = pos === 'right' ? 'flex-end' : 'flex-start';
+        }
+        if (wc.launcherStyle === 'pill' || wc.launcherStyle === 'circle') launcherStyle = wc.launcherStyle;
+        if (typeof wc.launcherText === 'string' && wc.launcherText.trim()) launcherText = wc.launcherText.trim();
+        eyeCatcherEnabled = !!wc.eyeCatcherEnabled;
+        eyeCatcherText = typeof wc.eyeCatcherText === 'string' ? wc.eyeCatcherText.trim() : '';
+        applyLauncherStyle();
+        if (eyeCatcherEnabled && eyeCatcherText) {
+          window.setTimeout(showEyeCatcher, 1500);
+        }
+      })
+      .catch(function () {
+        /* 静默降级为脚本默认配置 */
+      });
   }
 
   btn.addEventListener('click', function () {
@@ -502,10 +640,12 @@
 
   root.appendChild(panel);
   root.appendChild(bubble);
+  root.appendChild(eyeCatcher);
   root.appendChild(btn);
   document.body.appendChild(root);
 
-  // ---- 启动：首次 pageview + 定时心跳 + 离开上报 ----
+  // ---- 启动：拉取挂件外观配置 + 首次 pageview + 定时心跳 + 离开上报 ----
+  loadWidgetConfig();
   trackPageview();
   window.setInterval(function () {
     if (window.location.href !== lastPageUrl) {

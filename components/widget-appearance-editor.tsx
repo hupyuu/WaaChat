@@ -1,0 +1,322 @@
+'use client';
+
+import { useState } from 'react';
+import { useI18n } from '@/components/i18n-provider';
+import { IconChat, IconPalette } from '@/components/icons';
+
+export interface SiteWidgetConfig {
+  primaryColor: string;
+  position: 'right' | 'left';
+  title: string;
+  subtitle: string;
+  welcomeMessage: string;
+  offlineMessage?: string;
+  ticketPrefix: string;
+  launcherStyle?: 'circle' | 'pill';
+  launcherText?: string;
+  eyeCatcherEnabled?: boolean;
+  eyeCatcherText?: string;
+  headerStyle?: 'gradient' | 'solid';
+  showAgentAvatars?: boolean;
+  brandPoweredBy?: boolean;
+}
+
+const COLOR_PRESETS = ['#2563eb', '#4f46e5', '#059669', '#0f172a', '#e11d48', '#d97706'];
+
+export function WidgetAppearanceEditor({
+  site,
+  notify,
+  onSaved,
+}: {
+  site: { id: number; siteKey: string; widgetConfig: SiteWidgetConfig };
+  notify: (msg: string) => void;
+  onSaved: () => void;
+}) {
+  const { t, tApi } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [cfg, setCfg] = useState<SiteWidgetConfig>(() => ({
+    ...site.widgetConfig,
+    launcherStyle: site.widgetConfig.launcherStyle || 'circle',
+    launcherText: site.widgetConfig.launcherText || '在线咨询',
+    eyeCatcherEnabled: Boolean(site.widgetConfig.eyeCatcherEnabled),
+    eyeCatcherText: site.widgetConfig.eyeCatcherText || '有任何商品或订单问题？随时问我 👋',
+    headerStyle: site.widgetConfig.headerStyle || 'gradient',
+    showAgentAvatars: site.widgetConfig.showAgentAvatars !== false,
+    brandPoweredBy: site.widgetConfig.brandPoweredBy !== false,
+  }));
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/admin/sites/${site.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ widgetConfig: cfg }),
+      });
+      const j = (await res.json()) as { ok: boolean; error?: string };
+      if (!j.ok) {
+        notify(j.error ? tApi(j.error) : t('保存挂件外观失败'));
+        return;
+      }
+      notify(t('挂件外观已保存'));
+      onSaved();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const headerBg =
+    cfg.headerStyle === 'solid'
+      ? { backgroundColor: cfg.primaryColor }
+      : { background: `linear-gradient(135deg, ${cfg.primaryColor} 0%, ${cfg.primaryColor}d9 100%)` };
+
+  return (
+    <div
+      className="border border-slate-200/90 rounded-xl p-3 bg-slate-50/60"
+      data-testid={`widget-appearance-${site.siteKey}`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <IconPalette size={15} className="text-blue-600" />
+          <span className="text-xs font-medium text-slate-800">{t('挂件外观与实时预览')}</span>
+          <span className="text-[11px] text-slate-400">
+            {cfg.launcherStyle === 'pill' ? t('胶囊按钮') : t('圆形按钮')}
+            {cfg.eyeCatcherEnabled ? ` · ${t('已开引导条')}` : ''}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className="text-xs px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
+          data-testid={`wa-toggle-${site.siteKey}`}
+        >
+          {open ? t('收起') : t('自定义外观')}
+        </button>
+      </div>
+
+      {open && (
+        <div className="mt-3 pt-3 border-t border-slate-200/80 grid grid-cols-1 md:grid-cols-12 gap-4">
+          {/* 左侧配置项 */}
+          <div className="md:col-span-7 space-y-2.5 text-xs">
+            <div>
+              <label className="block text-[11px] text-slate-500 mb-1">{t('品牌主题色')}</label>
+              <div className="flex items-center gap-2 flex-wrap">
+                {COLOR_PRESETS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setCfg((p) => ({ ...p, primaryColor: c }))}
+                    className={`w-6 h-6 rounded-full border-2 transition-transform ${
+                      cfg.primaryColor.toLowerCase() === c ? 'scale-110 border-slate-900' : 'border-white shadow-xs'
+                    }`}
+                    style={{ backgroundColor: c }}
+                    aria-label={c}
+                  />
+                ))}
+                <input
+                  type="color"
+                  value={cfg.primaryColor}
+                  onChange={(e) => setCfg((p) => ({ ...p, primaryColor: e.target.value }))}
+                  className="w-7 h-7 rounded-lg border border-slate-200 bg-white p-0.5 cursor-pointer"
+                  data-testid={`wa-color-${site.siteKey}`}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-1">{t('聊天窗标题')}</label>
+                <input
+                  className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white"
+                  value={cfg.title}
+                  onChange={(e) => setCfg((p) => ({ ...p, title: e.target.value }))}
+                  data-testid={`wa-title-${site.siteKey}`}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-1">{t('副标题')}</label>
+                <input
+                  className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white"
+                  value={cfg.subtitle}
+                  onChange={(e) => setCfg((p) => ({ ...p, subtitle: e.target.value }))}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] text-slate-500 mb-1">{t('欢迎语')}</label>
+              <input
+                className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white"
+                value={cfg.welcomeMessage}
+                onChange={(e) => setCfg((p) => ({ ...p, welcomeMessage: e.target.value }))}
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-1">{t('按钮样式')}</label>
+                <select
+                  className="w-full border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
+                  value={cfg.launcherStyle}
+                  onChange={(e) => setCfg((p) => ({ ...p, launcherStyle: e.target.value as 'circle' | 'pill' }))}
+                  data-testid={`wa-launcher-${site.siteKey}`}
+                >
+                  <option value="circle">{t('圆形图标')}</option>
+                  <option value="pill">{t('胶囊文字')}</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-1">{t('悬浮位置')}</label>
+                <select
+                  className="w-full border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
+                  value={cfg.position}
+                  onChange={(e) => setCfg((p) => ({ ...p, position: e.target.value as 'right' | 'left' }))}
+                >
+                  <option value="right">{t('右下角')}</option>
+                  <option value="left">{t('左下角')}</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-1">{t('顶部风格')}</label>
+                <select
+                  className="w-full border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
+                  value={cfg.headerStyle}
+                  onChange={(e) => setCfg((p) => ({ ...p, headerStyle: e.target.value as 'gradient' | 'solid' }))}
+                >
+                  <option value="gradient">{t('品牌渐变')}</option>
+                  <option value="solid">{t('简洁纯色')}</option>
+                </select>
+              </div>
+            </div>
+
+            {cfg.launcherStyle === 'pill' && (
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-1">{t('胶囊按钮文字')}</label>
+                <input
+                  className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white"
+                  maxLength={24}
+                  value={cfg.launcherText || ''}
+                  onChange={(e) => setCfg((p) => ({ ...p, launcherText: e.target.value }))}
+                  data-testid={`wa-launcher-text-${site.siteKey}`}
+                />
+              </div>
+            )}
+
+            <div className="space-y-1.5 pt-1">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(cfg.eyeCatcherEnabled)}
+                  onChange={(e) => setCfg((p) => ({ ...p, eyeCatcherEnabled: e.target.checked }))}
+                  data-testid={`wa-eyecatcher-enabled-${site.siteKey}`}
+                />
+                <span className="text-slate-700">{t('开启悬浮引导条（Eye-catcher）')}</span>
+              </label>
+              {cfg.eyeCatcherEnabled && (
+                <input
+                  className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white"
+                  maxLength={120}
+                  value={cfg.eyeCatcherText || ''}
+                  onChange={(e) => setCfg((p) => ({ ...p, eyeCatcherText: e.target.value }))}
+                  placeholder={t('例如：有任何商品或订单问题？随时问我 👋')}
+                  data-testid={`wa-eyecatcher-text-${site.siteKey}`}
+                />
+              )}
+              <div className="flex flex-wrap gap-x-4 gap-y-1">
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={cfg.showAgentAvatars !== false}
+                    onChange={(e) => setCfg((p) => ({ ...p, showAgentAvatars: e.target.checked }))}
+                  />
+                  <span className="text-slate-600">{t('顶部展示在线客服头像')}</span>
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={cfg.brandPoweredBy !== false}
+                    onChange={(e) => setCfg((p) => ({ ...p, brandPoweredBy: e.target.checked }))}
+                  />
+                  <span className="text-slate-600">{t('显示 Powered by WaaChat')}</span>
+                </label>
+              </div>
+            </div>
+
+            <div className="pt-1">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void save()}
+                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium disabled:opacity-50"
+                data-testid={`wa-save-${site.siteKey}`}
+              >
+                {saving ? t('保存中…') : t('保存挂件外观')}
+              </button>
+            </div>
+          </div>
+
+          {/* 右侧实时预览 */}
+          <div className="md:col-span-5 flex flex-col justify-between rounded-xl bg-gradient-to-br from-slate-100 to-slate-200/70 p-3 border border-slate-200/80">
+            <div className="text-[10px] font-medium text-slate-400 uppercase tracking-wider mb-2">
+              {t('实时预览')}
+            </div>
+            {/* 迷你聊天窗 */}
+            <div className="rounded-2xl bg-white shadow-md border border-slate-200/80 overflow-hidden mb-3">
+              <div className="px-3 py-2.5 text-white flex items-center gap-2" style={headerBg}>
+                {cfg.showAgentAvatars !== false && (
+                  <div className="flex -space-x-1.5 shrink-0">
+                    <span className="w-6 h-6 rounded-full bg-white/30 ring-2 ring-white/80 flex items-center justify-center text-[10px] font-semibold">
+                      A
+                    </span>
+                    <span className="w-6 h-6 rounded-full bg-white/25 ring-2 ring-white/80 flex items-center justify-center text-[10px] font-semibold">
+                      B
+                    </span>
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold truncate">{cfg.title || t('在线客服')}</div>
+                  <div className="text-[10px] text-white/85 flex items-center gap-1 truncate">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
+                    <span className="truncate">{cfg.subtitle || t('通常在几分钟内回复')}</span>
+                  </div>
+                </div>
+              </div>
+              <div className="p-2.5 bg-slate-50 space-y-2">
+                <div className="inline-block max-w-[90%] rounded-xl rounded-tl-xs bg-white border border-slate-200/80 px-2.5 py-1.5 text-[11px] text-slate-700 shadow-2xs">
+                  {cfg.welcomeMessage || t('您好！请问有什么可以帮您？')}
+                </div>
+                {cfg.brandPoweredBy !== false && (
+                  <div className="text-center text-[9px] text-slate-400 pt-1">Powered by WaaChat</div>
+                )}
+              </div>
+            </div>
+
+            {/* 底部悬浮区预览 */}
+            <div className={`flex flex-col ${cfg.position === 'left' ? 'items-start' : 'items-end'} gap-1.5`}>
+              {cfg.eyeCatcherEnabled && cfg.eyeCatcherText && (
+                <div className="bg-white rounded-xl px-2.5 py-1.5 text-[11px] text-slate-700 shadow-sm border border-slate-200/80 max-w-[200px]">
+                  {cfg.eyeCatcherText}
+                </div>
+              )}
+              <div
+                className="inline-flex items-center justify-center gap-1.5 text-white shadow-md rounded-full"
+                style={{
+                  background: `linear-gradient(135deg, ${cfg.primaryColor} 0%, ${cfg.primaryColor}dd 100%)`,
+                  height: 36,
+                  padding: cfg.launcherStyle === 'pill' ? '0 14px' : '0',
+                  width: cfg.launcherStyle === 'pill' ? 'auto' : 36,
+                }}
+              >
+                <IconChat size={16} />
+                {cfg.launcherStyle === 'pill' && (
+                  <span className="text-xs font-semibold">{cfg.launcherText || t('在线咨询')}</span>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

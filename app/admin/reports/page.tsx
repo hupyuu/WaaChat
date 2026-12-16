@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { withBase } from '@/lib/base-path';
+import { BrandLogo } from '@/components/brand-logo';
+import { LanguageSwitcher } from '@/components/language-switcher';
 import { useI18n } from '@/components/i18n-provider';
 import type { TranslateParams } from '@/lib/i18n';
 
@@ -340,17 +342,26 @@ export default function AdminReportsPage() {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <header className="h-14 bg-slate-900 text-white px-6 flex items-center justify-between">
+      <header className="h-14 bg-white/95 backdrop-blur border-b border-slate-200/90 px-6 flex items-center justify-between sticky top-0 z-30 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <div className="flex items-center gap-3">
-          <span className="w-7 h-7 rounded-lg bg-blue-500 flex items-center justify-center font-bold text-sm">W</span>
-          <span className="font-bold text-sm">{t('WaaChat 数据报表中心')}</span>
-          <span className="text-xs text-slate-400">{t('会话量 · 响应时效 · 客服绩效 · 满意度')}</span>
+          <BrandLogo size={28} className="rounded-lg" />
+          <span className="font-bold text-sm text-slate-900 tracking-tight">{t('WaaChat 数据报表中心')}</span>
+          <span className="hidden sm:inline text-xs text-slate-400 border-l border-slate-200 pl-3">
+            {t('会话量 · 响应时效 · 客服绩效 · 满意度')}
+          </span>
         </div>
-        <div className="flex items-center gap-3 text-xs">
-          <Link href="/admin" className="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 font-medium">
+        <div className="flex items-center gap-2.5 text-xs">
+          <LanguageSwitcher />
+          <Link
+            href="/admin"
+            className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200/80 text-slate-700 font-medium transition-colors"
+          >
             {t('返回管理后台')}
           </Link>
-          <Link href="/desk" className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 font-medium">
+          <Link
+            href="/desk"
+            className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-xs transition-colors"
+          >
             {t('进入客服工作台')}
           </Link>
         </div>

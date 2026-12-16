@@ -3,9 +3,10 @@
 > 本文件是**给 AI 助手的工作备忘录**：只记录「踩过坑才知道」的约定和当前真实状态。
 > 改代码前先读一遍；本文件没写的，说明还不重要。
 >
-> 最后更新：2026-12-15 · 对应版本：**V1.0 + V1.5 批次 1–7 + V1.6 + V1.7 全部已交付并部署**
+> 最后更新：2026-12-16 · 对应版本：**V1.0 + V1.5 批次 1–7 + V1.6 + V1.7 + V1.8 全部已交付并部署**
 > （V1.6 = 安装向导 / LOGO / 客服头像 / Context 图片 / 中英双语 / 子路径迁移到 /waachat；
->  V1.7 = 客服头像预设（默认 = 本站 LOGO + 7 个备用 + 自定义上传）/ nginx 前缀根重定向修复）
+>  V1.7 = 客服头像预设（默认 = 本站 LOGO + 备用 + 自定义上传）/ nginx 前缀根重定向修复；
+>  V1.8 = 预设头像升级为 15 个角色（分男女 / 装扮 / 发型，中英双语名））
 
 ---
 
@@ -170,7 +171,7 @@ WaaChat 必须能被**独立部署 / 独立迁移 / 开源**。因此：
 │   │                            # reports routing search tickets triggers visitors
 │   ├── mailer.ts transcript.ts transcript-server.ts storage.ts notify.ts
 │   ├── context-webhook.ts message-actions.ts
-│   ├── avatars.ts         # V1.7 默认头像 / 8 个预设 / resolveAvatarUrl()
+│   ├── avatars.ts         # V1.7-8 默认头像 / 16 个预设 / resolveAvatarUrl()
 │   ├── install-config.ts    # V1.6 安装配置中心（install.json 读写，mtime 缓存）
 │   ├── install-artifacts.ts # V1.6 生成 docker-compose.yml / .env / nginx 示例 / 部署说明
 │   ├── install-guard.ts     # V1.6 安装接口守卫（已初始化就拒绝改配置）
@@ -179,10 +180,10 @@ WaaChat 必须能被**独立部署 / 独立迁移 / 开源**。因此：
 │   ├── widget.js             # 零依赖悬浮气泡（绝对 URL）
 │   ├── waachat-logo.png      # V1.6 项目 LOGO（256px）
 │   ├── apple-touch-icon.png
-│   └── avatars/              # V1.7 预设头像：default.png(LOGO) + avatar-1..7.png
+│   └── avatars/              # V1.8 预设头像：default.png(LOGO) + avatar-01..15.png
 ├── scripts/
 │   ├── deploy.sh                 # 唯一部署入口
-│   ├── generate-avatars.mjs      # V1.7 生成预设头像（public/avatars/）
+│   ├── generate-avatars.mjs      # V1.8 生成 15 个角色头像（参数化 SVG → public/avatars/）
 │   └── patch-nginx-waachat-root.py # 补 nginx `location = /waachat`（子路径前缀根）
 ├── Dockerfile docker-compose.yml next.config.ts instrumentation.ts
 └── .env.example / .env.local（不进 git）
@@ -504,14 +505,22 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
 - `show_avatar=0` → 工作台 / 访客端**完全不渲染头像**。
 - 消息接口带出 `senderAvatarUrl` / `senderShowAvatar`（`listMessages` 里 LEFT JOIN `lc_agents`）。
 - **V1.7：默认头像 = 本站 LOGO**
-  - `lib/avatars.ts`：`DEFAULT_AVATAR_URL='/avatars/default.png'`、`PRESET_AVATARS`（LOGO + 7 个备用）、
+  - `lib/avatars.ts`：`DEFAULT_AVATAR_URL='/avatars/default.png'`、`PRESET_AVATARS`、
     `resolveAvatarUrl(raw)` —— **空串 = 默认头像**；
   - 落点：`toAgentPublic()` / `getCurrentAgent()` / `mapMessageRow()` 三处都走 `resolveAvatarUrl()`；
     访客消息**不**带头像（只有 `sender_type==='agent'` 才解析）；
-  - 预设资源在 `public/avatars/`（项目内置），生成脚本 `scripts/generate-avatars.mjs`
-    （sharp 是 Next 的**传递依赖**，脚本里做了 pnpm store 兜底查找）；
-  - 后台「客服账号」→「选择头像」展开：8 个预设缩略图 + `+` 自定义上传；
+  - 后台「客服账号」→「选择头像」展开：预设缩略图 + `+` 自定义上传；
   - ⚠️ 头像是**根相对路径**，写进 DOM 必须 `withBase()`。
+- **V1.8：预设头像升级为 15 个「角色」**（分男女 / 装扮 / 发型）
+  - `PRESET_AVATARS` 元素结构变成 `{ url, label, labelEn }`；
+    后台按 `locale === 'en' ? labelEn : label` 显示，**中英界面各一套名字**；
+  - 资源：`public/avatars/avatar-01..15.png`（V1.7 的 `avatar-1..7.png` 已删除，
+    **老库里若存了旧路径会 404** —— 生产核对过没有）；
+  - 生成脚本 `scripts/generate-avatars.mjs` 是**参数化 SVG 绘图**（发型 / 服装 / 肤色 / 发色 / 胡须
+    都是函数 + 预设表），改配色或加角色只需改脚本顶部的 `P` 数组；
+    脚本会顺带在项目根目录输出 `.avatar-sheet.png` 拼图供人工核对（已 gitignore，不发布）；
+  - ⚠️ sharp 是 Next 的**传递依赖**，脚本里做了 pnpm store 兜底查找；
+  - ⚠️ SVG 必须闭合 `<g clip-path>`（不闭合 sharp 会报 XML parse error）。
 
 ---
 

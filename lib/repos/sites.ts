@@ -11,6 +11,20 @@ export interface WidgetConfig {
   offlineMessage: string;
   requirePreChatForm: boolean;
   ticketPrefix: string;
+  /** 批次 A：启动按钮样式（circle = 圆形图标；pill = 胶囊文字按钮） */
+  launcherStyle?: 'circle' | 'pill';
+  /** 批次 A：胶囊按钮文案 */
+  launcherText?: string;
+  /** 批次 A：是否开启悬浮引导提示（Eye-catcher） */
+  eyeCatcherEnabled?: boolean;
+  /** 批次 A：Eye-catcher 引导文案 */
+  eyeCatcherText?: string;
+  /** 批次 A：聊天窗顶部风格（gradient = 品牌渐变；solid = 纯色） */
+  headerStyle?: 'gradient' | 'solid';
+  /** 批次 A：聊天窗顶部是否展示在线客服头像堆叠 */
+  showAgentAvatars?: boolean;
+  /** 批次 A：聊天窗底部是否显示 Powered by WaaChat */
+  brandPoweredBy?: boolean;
 }
 
 export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
@@ -22,6 +36,13 @@ export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
   offlineMessage: '当前非工作时间，请留下您的问题与联系方式，我们会尽快回复。',
   requirePreChatForm: false,
   ticketPrefix: 'WC',
+  launcherStyle: 'circle',
+  launcherText: '在线咨询',
+  eyeCatcherEnabled: false,
+  eyeCatcherText: '有任何商品或订单问题？随时问我 👋',
+  headerStyle: 'gradient',
+  showAgentAvatars: true,
+  brandPoweredBy: true,
 };
 
 export interface SiteChannelBinding {

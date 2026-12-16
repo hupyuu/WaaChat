@@ -7,6 +7,7 @@ import {
   upsertVisitor,
 } from '@/lib/repos/conversations';
 import { getSiteByKey } from '@/lib/repos/sites';
+import { listAgents } from '@/lib/repos/agents';
 import { getQueueInfo } from '@/lib/repos/routing';
 import { describeBusinessHours, getBusinessState } from '@/lib/business-hours';
 
@@ -76,10 +77,20 @@ export async function POST(req: Request) {
       ticketPrefix: site.widgetConfig.ticketPrefix,
       forceNew: body.forceNew,
     });
-    const [conversation, messages] = await Promise.all([
+    const [conversation, messages, allAgents] = await Promise.all([
       getConversationById(convRef.id),
       listMessages(convRef.id, false),
+      listAgents(),
     ]);
+    const activeAgents = allAgents.filter((a) => a.isActive);
+    const onlineAgents = activeAgents.filter((a) => a.status === 'online');
+    const displayAgents = (onlineAgents.length > 0 ? onlineAgents : activeAgents).slice(0, 3).map((a) => ({
+      id: a.id,
+      displayName: a.displayName,
+      avatarUrl: a.avatarUrl,
+      showAvatar: a.showAvatar,
+      status: a.status,
+    }));
     // V1.5 · 批次 3：访客侧排队信息（只读）
     const queue = await getQueueInfo(convRef.id, site.id);
     // V1.5 · 批次 7：营业时间 / 是否走离线留言流程（数据库时钟）
@@ -94,6 +105,8 @@ export async function POST(req: Request) {
           widgetConfig: site.widgetConfig,
           businessHours: site.businessHours,
           business: { ...business, summary: describeBusinessHours(site.businessHours) },
+          agents: displayAgents,
+          onlineCount: onlineAgents.length,
         },
         visitor: {
           id: visitor.id,

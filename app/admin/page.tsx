@@ -8,6 +8,7 @@ import { BrandLogo } from '@/components/brand-logo';
 import { DEFAULT_AVATAR_URL, PRESET_AVATARS } from '@/lib/avatars';
 import { LanguageSwitcher } from '@/components/language-switcher';
 import { useI18n } from '@/components/i18n-provider';
+import { WidgetAppearanceEditor, type SiteWidgetConfig } from '@/components/widget-appearance-editor';
 
 type Provider = 'dingtalk' | 'wecom' | 'telegram' | 'feishu' | 'slack';
 
@@ -31,14 +32,7 @@ interface SiteItem {
   siteSecretMasked: string;
   allowedOrigins: string[];
   contextWebhookUrl: string;
-  widgetConfig: {
-    primaryColor: string;
-    position: 'right' | 'left';
-    title: string;
-    subtitle: string;
-    welcomeMessage: string;
-    ticketPrefix: string;
-  };
+  widgetConfig: SiteWidgetConfig;
   routingMode: 'manual' | 'round_robin' | 'least_busy';
   autoTransferSec: number;
   /** V1.5 · 批次 7：营业时间配置 */
@@ -667,31 +661,39 @@ export default function AdminPage() {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <header className="h-14 bg-slate-900 text-white px-6 flex items-center justify-between">
+      <header className="h-14 bg-white/95 backdrop-blur border-b border-slate-200/90 px-6 flex items-center justify-between sticky top-0 z-30 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <div className="flex items-center gap-3">
-          <BrandLogo size={28} />
-          <span className="font-bold text-sm">{t('WaaChat 独立管理后台')}</span>
-          <span className="text-xs text-slate-400">{t('多站点 · 5 大 IM 通道池 · 开源可迁移')}</span>
+          <BrandLogo size={28} className="rounded-lg" />
+          <span className="font-bold text-sm text-slate-900 tracking-tight">{t('WaaChat 独立管理后台')}</span>
+          <span className="hidden sm:inline text-xs text-slate-400 border-l border-slate-200 pl-3">
+            {t('多站点 · 5 大 IM 通道池 · 开源可迁移')}
+          </span>
         </div>
-        <div className="flex items-center gap-3 text-xs">
-          <LanguageSwitcher variant="dark" />
-          <Link href="/admin/reports" className="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 font-medium">
+        <div className="flex items-center gap-2.5 text-xs">
+          <LanguageSwitcher />
+          <Link
+            href="/admin/reports"
+            className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200/80 text-slate-700 font-medium transition-colors"
+          >
             {t('数据报表')}
           </Link>
-          <Link href="/desk" className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 font-medium">
+          <Link
+            href="/desk"
+            className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium shadow-xs transition-colors"
+          >
             {t('进入客服工作台')}
           </Link>
         </div>
       </header>
 
       {toast && (
-        <div className="fixed top-16 right-6 z-50 bg-slate-900 text-white text-xs px-4 py-2.5 rounded-xl shadow-lg">
+        <div className="fixed top-16 right-6 z-50 bg-slate-900 text-white text-xs px-4 py-2.5 rounded-xl shadow-lg waa-fade-up">
           {toast}
         </div>
       )}
 
       <div className="max-w-6xl mx-auto p-6">
-        <div className="flex gap-2 mb-6 border-b border-slate-200 pb-3">
+        <div className="flex flex-wrap gap-1.5 mb-6 bg-white p-1.5 rounded-xl border border-slate-200/90 shadow-2xs w-fit">
           {(
             [
               ['channels', t('IM 通道池 ({n})', { n: channels.length })],
@@ -704,8 +706,10 @@ export default function AdminPage() {
             <button
               key={k}
               onClick={() => setTab(k)}
-              className={`px-4 py-2 rounded-lg text-sm font-medium ${
-                tab === k ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+              className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all ${
+                tab === k
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
               }`}
             >
               {label}
@@ -1105,6 +1109,8 @@ export default function AdminPage() {
                         {t('仅「在线」且未超接待上限的客服参与分配；客服离线或超时未首响的会话会自动转给其他在线客服（最多自动流转 3 次），都不可用时退回队列并给访客显示排队位次。')}
                       </div>
                     </div>
+
+                    <WidgetAppearanceEditor site={s} notify={notify} onSaved={() => void loadAll()} />
 
                     <BusinessHoursEditor site={s} notify={notify} onSaved={() => void loadAll()} />
 

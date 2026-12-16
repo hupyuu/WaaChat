@@ -8,6 +8,7 @@ import { EmojiPicker } from '@/components/emoji-picker';
 import { BrandLogo } from '@/components/brand-logo';
 import { AgentAvatar } from '@/components/agent-avatar';
 import { LanguageSwitcher } from '@/components/language-switcher';
+import { IconBell, IconBellOff, IconLogOut, IconSettings } from '@/components/icons';
 import { useI18n } from '@/components/i18n-provider';
 import type { TranslateParams } from '@/lib/i18n';
 import {
@@ -2479,34 +2480,37 @@ function DeskInner() {
   const canManageParticipants = !!me && (activeConv?.assignedAgentId === me.id || me.role === 'owner' || me.role === 'admin');
 
   return (
-    <div className="h-screen flex flex-col bg-slate-100 overflow-hidden">
-      {/* Top Bar */}
-      <header className="h-13 bg-slate-900 text-white px-4 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2 font-bold text-sm">
-            <BrandLogo size={28} />
-            <span>{t('WaaChat 工作台')}</span>
+    <div className="h-screen flex flex-col bg-slate-50 overflow-hidden">
+      {/* Top Bar — 现代清爽 SaaS 浅色顶栏 */}
+      <header className="h-14 bg-white/95 backdrop-blur border-b border-slate-200/90 px-4 flex items-center justify-between shrink-0 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <div className="flex items-center gap-3.5">
+          <div className="flex items-center gap-2.5 font-bold text-sm text-slate-900">
+            <BrandLogo size={28} className="rounded-lg" />
+            <span className="tracking-tight">{t('WaaChat 工作台')}</span>
           </div>
           <span
-            className={`text-[11px] px-2 py-0.5 rounded-full ${
-              sseConnected ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
+            className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-0.5 rounded-full border ${
+              sseConnected
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
+                : 'bg-amber-50 text-amber-700 border-amber-200/80'
             }`}
           >
+            <span className={`w-1.5 h-1.5 rounded-full ${sseConnected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
             {sseConnected ? t('● 实时已连接') : t('○ 重连中…')}
           </span>
         </div>
-        <div className="flex items-center gap-3 text-xs">
+        <div className="flex items-center gap-2.5 text-xs">
           {notice && (
-            <span className="px-2.5 py-1 rounded-md bg-amber-500/20 text-amber-200 border border-amber-400/30">
+            <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 font-medium">
               {notice}
             </span>
           )}
           {me && myLoad && (
             <span
-              className={`px-2 py-1 rounded-md border ${
+              className={`px-2.5 py-1 rounded-lg border font-medium ${
                 myLoad.openCount >= myLoad.maxConcurrentChats
-                  ? 'bg-rose-500/20 text-rose-200 border-rose-400/30'
-                  : 'bg-slate-800 text-slate-300 border-slate-700'
+                  ? 'bg-rose-50 text-rose-700 border-rose-200'
+                  : 'bg-slate-50 text-slate-600 border-slate-200/80'
               }`}
               title={t('当前接待中的会话数 / 接待上限')}
             >
@@ -2517,7 +2521,7 @@ function DeskInner() {
             <select
               value={me.status}
               onChange={(e) => void updateMyStatus(e.target.value)}
-              className="bg-slate-800 border border-slate-700 rounded-md px-2 py-1 text-xs text-white"
+              className="bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20"
             >
               <option value="online">{t('🟢 在线')}</option>
               <option value="away">{t('🟡 暂离')}</option>
@@ -2531,13 +2535,14 @@ function DeskInner() {
             aria-pressed={soundOn}
             onClick={toggleSound}
             title={soundOn ? t('新访客消息会响提示音（点击关闭）') : t('提示音已关闭（点击开启）')}
-            className={`px-2 py-1 rounded-md border ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border transition-colors ${
               soundOn
-                ? 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
-                : 'bg-slate-800/50 text-slate-500 border-slate-700 hover:bg-slate-700'
+                ? 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                : 'bg-slate-50 text-slate-400 border-slate-200/80 hover:bg-slate-100'
             }`}
           >
-            {soundOn ? t('🔔 提示音：开') : t('🔕 提示音：关')}
+            {soundOn ? <IconBell size={14} className="text-blue-600" /> : <IconBellOff size={14} />}
+            <span>{soundOn ? t('🔔 提示音：开') : t('🔕 提示音：关')}</span>
           </button>
           {desktopPerm !== null && desktopPerm !== 'granted' && (
             <button
@@ -2545,29 +2550,30 @@ function DeskInner() {
               aria-label={t('开启桌面通知')}
               onClick={() => void askDesktopNotification()}
               title={t('浏览器授权后，访客消息会在后台弹出桌面通知')}
-              className="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200"
+              className="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200/80 text-blue-700 font-medium transition-colors"
             >
               {t('开启桌面通知')}
             </button>
           )}
-          <span className="flex items-center gap-1.5 text-slate-300">
+          <span className="flex items-center gap-1.5 pl-2 border-l border-slate-200 text-slate-700 font-medium">
             {me && (
               <AgentAvatar
                 name={me.displayName}
                 url={me.avatarUrl}
                 show={me.showAvatar !== false}
-                size={24}
+                size={26}
               />
             )}
-            {me?.displayName}
+            <span>{me?.displayName}</span>
           </span>
-          <LanguageSwitcher variant="dark" />
+          <LanguageSwitcher />
           {(me?.role === 'owner' || me?.role === 'admin') && (
             <Link
               href="/admin"
-              className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-medium transition-colors shadow-xs"
             >
-              {t('独立后台配置')}
+              <IconSettings size={13} />
+              <span>{t('独立后台配置')}</span>
             </Link>
           )}
           <button
@@ -2575,9 +2581,10 @@ function DeskInner() {
               await fetch('/api/auth/logout', { method: 'POST' });
               router.push('/login');
             }}
-            className="text-slate-400 hover:text-white"
+            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors"
           >
-            {t('退出')}
+            <IconLogOut size={14} />
+            <span>{t('退出')}</span>
           </button>
         </div>
       </header>
