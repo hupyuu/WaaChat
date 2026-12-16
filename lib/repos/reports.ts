@@ -76,6 +76,25 @@ export interface AgentReportRow {
   csatAvg: number | null;
 }
 
+export interface SalesReportSummary {
+  goalsCount: number;
+  assistedCount: number;
+  totalRevenue: number;
+  assistedRevenue: number;
+  avgOrderValue: number;
+  recentGoals: Array<{
+    id: number;
+    goalName: string;
+    orderId: string;
+    amount: number;
+    currency: string;
+    visitorName: string;
+    agentName: string | null;
+    conversationId: number | null;
+    createdAt: string;
+  }>;
+}
+
 export interface ReportOverview {
   range: ReportRange;
   kpi: ReportKpi;
@@ -93,6 +112,7 @@ export interface ReportOverview {
     visitorName: string;
     createdAt: string;
   }>;
+  sales: SalesReportSummary;
 }
 
 export interface ConversationReportRow {
@@ -499,6 +519,57 @@ export async function getReportOverview(range: ReportRange): Promise<ReportOverv
       score: num(r.csat_score),
       comment: String(r.csat_comment),
       visitorName: String(r.visitor_name ?? ''),
+      createdAt: String(r.created_at ?? ''),
+    })),
+    sales: await querySalesSummary(range),
+  };
+}
+
+async function querySalesSummary(range: ReportRange): Promise<SalesReportSummary> {
+  const sf = range.siteId ? ' AND g.site_id = ?' : '';
+  const params: (string | number)[] = range.siteId ? [range.fromTs, range.toTs, range.siteId] : [range.fromTs, range.toTs];
+  const [aggRows, recentRows] = await Promise.all([
+    query<Record<string, unknown>>(
+      `SELECT COUNT(*) AS goals_count,
+              SUM(CASE WHEN g.conversation_id IS NOT NULL THEN 1 ELSE 0 END) AS assisted_count,
+              COALESCE(SUM(g.amount), 0) AS total_revenue,
+              COALESCE(SUM(CASE WHEN g.conversation_id IS NOT NULL THEN g.amount ELSE 0 END), 0) AS assisted_revenue
+         FROM lc_sales_goals g
+        WHERE g.created_at >= ? AND g.created_at <= ?${sf}`,
+      params,
+    ),
+    query<Record<string, unknown>>(
+      `SELECT g.id, g.goal_name, g.order_id, g.amount, g.currency, g.conversation_id, g.created_at,
+              v.name AS visitor_name, a.display_name AS agent_name
+         FROM lc_sales_goals g
+         JOIN lc_visitors v ON v.id = g.visitor_id
+         LEFT JOIN lc_agents a ON a.id = g.assigned_agent_id
+        WHERE g.created_at >= ? AND g.created_at <= ?${sf}
+        ORDER BY g.id DESC
+        LIMIT 20`,
+      params,
+    ),
+  ]);
+  const a = aggRows[0] ?? {};
+  const goalsCount = num(a.goals_count);
+  const assistedCount = num(a.assisted_count);
+  const totalRevenue = Number(num(a.total_revenue).toFixed(2));
+  const assistedRevenue = Number(num(a.assisted_revenue).toFixed(2));
+  return {
+    goalsCount,
+    assistedCount,
+    totalRevenue,
+    assistedRevenue,
+    avgOrderValue: goalsCount > 0 ? Number((totalRevenue / goalsCount).toFixed(2)) : 0,
+    recentGoals: recentRows.map((r) => ({
+      id: num(r.id),
+      goalName: String(r.goal_name ?? 'purchase'),
+      orderId: String(r.order_id ?? ''),
+      amount: Number(num(r.amount).toFixed(2)),
+      currency: String(r.currency ?? 'CNY'),
+      visitorName: String(r.visitor_name ?? ''),
+      agentName: r.agent_name ? String(r.agent_name) : null,
+      conversationId: numOrNull(r.conversation_id),
       createdAt: String(r.created_at ?? ''),
     })),
   };

@@ -81,6 +81,24 @@ interface Report {
     visitorName: string;
     createdAt: string;
   }>;
+  sales?: {
+    goalsCount: number;
+    assistedCount: number;
+    totalRevenue: number;
+    assistedRevenue: number;
+    avgOrderValue: number;
+    recentGoals: Array<{
+      id: number;
+      goalName: string;
+      orderId: string;
+      amount: number;
+      currency: string;
+      visitorName: string;
+      agentName: string | null;
+      conversationId: number | null;
+      createdAt: string;
+    }>;
+  };
 }
 
 interface SiteItem {
@@ -745,6 +763,87 @@ export default function AdminReportsPage() {
             </table>
           </div>
         </div>
+
+        {/* 电商转化与辅助成交（Sales Tracker · 批次 D） */}
+        {report?.sales && (
+          <div
+            className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4"
+            data-testid="reports-sales-section"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="font-semibold text-slate-900">{t('电商转化与辅助成交 (Sales Tracker)')}</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {t('统计通过 WaaChat.trackGoal() 上报的下单转化；近 7 天内参与聊天的订单自动归因为「客服辅助成交」。')}
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
+                <div className="text-[11px] text-slate-500">{t('总转化笔数')}</div>
+                <div className="text-xl font-bold text-slate-900 mt-1" data-testid="sales-goals-count">
+                  {report.sales.goalsCount}
+                </div>
+              </div>
+              <div className="rounded-xl bg-emerald-50/70 border border-emerald-200/80 p-3">
+                <div className="text-[11px] text-emerald-700">{t('客服辅助成交')}</div>
+                <div className="text-xl font-bold text-emerald-800 mt-1" data-testid="sales-assisted-count">
+                  {report.sales.assistedCount}
+                </div>
+              </div>
+              <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
+                <div className="text-[11px] text-slate-500">{t('总成交额')}</div>
+                <div className="text-xl font-bold text-slate-900 mt-1">¥{report.sales.totalRevenue.toFixed(2)}</div>
+              </div>
+              <div className="rounded-xl bg-blue-50/70 border border-blue-200/80 p-3">
+                <div className="text-[11px] text-blue-700">{t('辅助成交额')}</div>
+                <div className="text-xl font-bold text-blue-800 mt-1" data-testid="sales-assisted-revenue">
+                  ¥{report.sales.assistedRevenue.toFixed(2)}
+                </div>
+              </div>
+              <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
+                <div className="text-[11px] text-slate-500">{t('平均客单价')}</div>
+                <div className="text-xl font-bold text-slate-900 mt-1">¥{report.sales.avgOrderValue.toFixed(2)}</div>
+              </div>
+            </div>
+
+            {report.sales.recentGoals.length > 0 && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="text-left text-slate-500 border-b border-slate-200">
+                      <th className="py-2">{t('订单 / 目标')}</th>
+                      <th className="py-2">{t('访客')}</th>
+                      <th className="py-2">{t('金额')}</th>
+                      <th className="py-2">{t('归因客服')}</th>
+                      <th className="py-2">{t('时间')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.sales.recentGoals.map((g) => (
+                      <tr key={g.id} className="border-b border-slate-100 last:border-0">
+                        <td className="py-2 font-medium text-slate-800">
+                          {g.orderId ? `#${g.orderId}` : g.goalName}
+                          <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">
+                            {g.goalName}
+                          </span>
+                        </td>
+                        <td className="py-2 text-slate-600">{g.visitorName}</td>
+                        <td className="py-2 font-semibold text-emerald-700">
+                          {g.currency} {g.amount.toFixed(2)}
+                        </td>
+                        <td className="py-2 text-slate-600">
+                          {g.agentName || (g.conversationId ? t('聊后转化') : '—')}
+                        </td>
+                        <td className="py-2 text-slate-400">{g.createdAt.slice(0, 16)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* 口径说明 */}
         <div className="bg-white rounded-2xl border border-slate-200 p-5 text-xs text-slate-500 space-y-1">

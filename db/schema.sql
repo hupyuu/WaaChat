@@ -303,3 +303,22 @@ CREATE TABLE IF NOT EXISTS lc_products (
   KEY idx_prod_site (site_id, is_active, sort_order),
   CONSTRAINT fk_prod_site FOREIGN KEY (site_id) REFERENCES lc_sites(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lc_sales_goals (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  site_id BIGINT UNSIGNED NOT NULL,
+  visitor_id BIGINT UNSIGNED NOT NULL,
+  conversation_id BIGINT UNSIGNED NULL,
+  assigned_agent_id BIGINT UNSIGNED NULL,
+  goal_name VARCHAR(80) NOT NULL DEFAULT 'purchase',
+  order_id VARCHAR(80) NOT NULL DEFAULT '',
+  amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  currency VARCHAR(12) NOT NULL DEFAULT 'CNY',
+  meta_json JSON NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_sg_site_created (site_id, created_at),
+  KEY idx_sg_agent (assigned_agent_id, created_at),
+  KEY idx_sg_visitor (visitor_id, id),
+  CONSTRAINT fk_sg_site FOREIGN KEY (site_id) REFERENCES lc_sites(id) ON DELETE CASCADE,
+  CONSTRAINT fk_sg_visitor FOREIGN KEY (visitor_id) REFERENCES lc_visitors(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

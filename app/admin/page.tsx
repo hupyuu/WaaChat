@@ -1132,6 +1132,22 @@ export default function AdminPage() {
                         {t('复制')}
                       </button>
                     </div>
+
+                    <details className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-xs">
+                      <summary className="cursor-pointer font-medium text-slate-700 select-none">
+                        {t('独立站 / 电商 JS SDK 接入示例（同步购物车、浏览商品与成交转化）')}
+                      </summary>
+                      <pre className="mt-2 bg-slate-900 text-slate-100 rounded-lg p-3 text-[11px] font-mono overflow-x-auto leading-relaxed">
+{`// 1. 商品详情页上报当前浏览商品
+window.WaaChat?.setProduct({ title: '无线耳机 Pro', price: 299, currency: 'CNY', url: location.href });
+
+// 2. 购物车变更时同步到客服工作台右栏
+window.WaaChat?.setCart({ items: [{ title: '无线耳机 Pro', price: 299, qty: 1 }], total: 299, currency: 'CNY' });
+
+// 3. 支付成功页上报转化订单（自动归因近 7 天客服辅助成交）
+window.WaaChat?.trackGoal({ name: 'purchase', orderId: 'ORD-1001', amount: 299, currency: 'CNY' });`}
+                      </pre>
+                    </details>
                   </div>
                 );
               })}

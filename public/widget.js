@@ -622,6 +622,33 @@
     }
   });
 
+  function postEcommerce(type, payload) {
+    if (!window.fetch || !payload || typeof payload !== 'object') return;
+    try {
+      window
+        .fetch(baseUrl + '/api/chat/ecommerce', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Visitor-Token': visitorToken(),
+          },
+          body: JSON.stringify({
+            siteKey: siteKey,
+            token: liveToken(),
+            visitorToken: visitorToken(),
+            type: type,
+            payload: payload,
+          }),
+          keepalive: type === 'goal',
+        })
+        .catch(function () {
+          /* 静默失败，不影响宿主电商站 */
+        });
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
   window.WaaChat = {
     open: function () {
       setOpen(true);
@@ -635,6 +662,22 @@
     /** 手动上报一次浏览（宿主站点做虚拟路由时可用） */
     track: function () {
       trackPageview();
+    },
+    /** 电商 SDK：同步购物车（items, total, currency） */
+    setCart: function (cart) {
+      postEcommerce('cart', cart);
+    },
+    /** 电商 SDK：上报当前浏览商品（title, price, currency, imageUrl, url, sku） */
+    setProduct: function (product) {
+      postEcommerce('product', product);
+    },
+    /** 电商 SDK：同步客户资料与会员等级（name, email, phone, tier, totalOrders, totalSpent） */
+    setCustomer: function (customer) {
+      postEcommerce('customer', customer);
+    },
+    /** 电商 SDK：追踪转化 / 成交目标（name, orderId, amount, currency, meta） */
+    trackGoal: function (goal) {
+      postEcommerce('goal', goal);
     },
   };
 

@@ -405,4 +405,22 @@ export const adminEn: Dictionary = {
   '通用': 'Global',
   '立即查看': 'View product',
   '未设链接': 'No link',
+
+  // ── 电商转化与 JS SDK（电商升级 · 批次 D）────────────────────
+  '独立站 / 电商 JS SDK 接入示例（同步购物车、浏览商品与成交转化）':
+    'Ecommerce JS SDK guide (sync cart, viewing product & sales goals)',
+  '电商转化与辅助成交 (Sales Tracker)': 'Ecommerce Conversions & Assisted Sales',
+  '统计通过 WaaChat.trackGoal() 上报的下单转化；近 7 天内参与聊天的订单自动归因为「客服辅助成交」。':
+    'Tracks orders reported via WaaChat.trackGoal(); orders from visitors who chatted in the last 7 days are automatically attributed as chat-assisted sales.',
+  '总转化笔数': 'Total conversions',
+  '客服辅助成交': 'Chat-assisted orders',
+  '总成交额': 'Total revenue',
+  '辅助成交额': 'Assisted revenue',
+  '平均客单价': 'Avg. order value',
+  '订单 / 目标': 'Order / Goal',
+  '访客': 'Visitor',
+  '金额': 'Amount',
+  '归因客服': 'Attributed agent',
+  '时间': 'Time',
+  '聊后转化': 'Chat-attributed',
 };
