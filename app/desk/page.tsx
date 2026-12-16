@@ -8,7 +8,9 @@ import { EmojiPicker } from '@/components/emoji-picker';
 import { BrandLogo } from '@/components/brand-logo';
 import { AgentAvatar } from '@/components/agent-avatar';
 import { LanguageSwitcher } from '@/components/language-switcher';
-import { IconBell, IconBellOff, IconLogOut, IconSettings } from '@/components/icons';
+import { IconBell, IconBellOff, IconLogOut, IconSettings, IconShoppingBag } from '@/components/icons';
+import { ProductCardView, QuickRepliesView, type RichProductCard } from '@/components/rich-message-card';
+import { DeskProductPicker } from '@/components/desk-product-picker';
 import { useI18n } from '@/components/i18n-provider';
 import type { TranslateParams } from '@/lib/i18n';
 import {
@@ -94,6 +96,8 @@ interface Attachment {
   name: string;
   mime: string;
   size: number;
+  productCard?: RichProductCard;
+  quickReplies?: string[];
 }
 
 interface Message {
@@ -1701,6 +1705,7 @@ function DeskInner() {
 
   // ---- V1.5 · 批次 5：表情 / 编辑撤回 / @同事 / 提示音 ----
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [productPickerOpen, setProductPickerOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editingText, setEditingText] = useState('');
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -3187,7 +3192,11 @@ function DeskInner() {
                           {m.content && <div>{m.content}</div>}
                           {m.attachments?.map((att, idx) => (
                             <div key={idx} className="mt-1.5">
-                              {att.mime.startsWith('image/') ? (
+                              {att.productCard ? (
+                                <ProductCardView card={att.productCard} />
+                              ) : att.quickReplies && att.quickReplies.length > 0 ? (
+                                <QuickRepliesView options={att.quickReplies} />
+                              ) : att.mime.startsWith('image/') ? (
                                 <a href={withBase(att.url)} target="_blank" rel="noreferrer">
                                   <img src={withBase(att.url)} alt={att.name} className="max-w-[260px] rounded-lg" />
                                 </a>
@@ -3304,6 +3313,56 @@ function DeskInner() {
                         </div>
                       )}
                     </div>
+                    {!isInternalNote && activeConv && (
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEmojiOpen(false);
+                            setProductPickerOpen((v) => !v);
+                          }}
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md transition-colors ${
+                            productPickerOpen
+                              ? 'bg-blue-50 text-blue-700'
+                              : 'text-slate-500 hover:bg-slate-100 hover:text-slate-700'
+                          }`}
+                          data-testid="desk-open-product-picker"
+                        >
+                          <IconShoppingBag size={13} />
+                          <span>{t('商品卡片')}</span>
+                        </button>
+                        {productPickerOpen && (
+                          <div className="absolute bottom-full left-0 mb-2 z-30">
+                            <DeskProductPicker
+                              siteId={activeConv.siteId}
+                              onClose={() => setProductPickerOpen(false)}
+                              onSendProductCard={async (card, intro) => {
+                                await sendMessage(intro || '', [
+                                  {
+                                    url: card.productUrl || '',
+                                    name: card.title,
+                                    mime: 'application/vnd.waachat.product-card',
+                                    size: 0,
+                                    productCard: card,
+                                  },
+                                ]);
+                              }}
+                              onSendQuickReplies={async (intro, options) => {
+                                await sendMessage(intro, [
+                                  {
+                                    url: '',
+                                    name: 'quick-replies',
+                                    mime: 'application/vnd.waachat.quick-replies',
+                                    size: 0,
+                                    quickReplies: options,
+                                  },
+                                ]);
+                              }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <span className="text-[11px] text-slate-400">
                     {t('输入 / 呼出快捷话术 · @ 邀请同事 · Ctrl+V 粘贴截图')}

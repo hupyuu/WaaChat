@@ -283,3 +283,23 @@ CREATE TABLE IF NOT EXISTS lc_ticket_notes (
   KEY idx_tn_ticket (ticket_id, id),
   CONSTRAINT fk_tn_ticket FOREIGN KEY (ticket_id) REFERENCES lc_tickets(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lc_products (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  site_id BIGINT UNSIGNED NULL,
+  sku VARCHAR(64) NOT NULL DEFAULT '',
+  title VARCHAR(160) NOT NULL,
+  description VARCHAR(400) NOT NULL DEFAULT '',
+  price DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  original_price DECIMAL(12,2) NULL,
+  currency VARCHAR(12) NOT NULL DEFAULT 'CNY',
+  image_url VARCHAR(512) NOT NULL DEFAULT '',
+  product_url VARCHAR(512) NOT NULL DEFAULT '',
+  cta_label VARCHAR(40) NOT NULL DEFAULT '立即查看',
+  sort_order INT NOT NULL DEFAULT 0,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_prod_site (site_id, is_active, sort_order),
+  CONSTRAINT fk_prod_site FOREIGN KEY (site_id) REFERENCES lc_sites(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

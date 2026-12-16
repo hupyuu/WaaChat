@@ -10,6 +10,7 @@ import { LanguageSwitcher } from '@/components/language-switcher';
 import { useI18n } from '@/components/i18n-provider';
 import { WidgetAppearanceEditor, type SiteWidgetConfig } from '@/components/widget-appearance-editor';
 import { EcommerceConfigEditor } from '@/components/ecommerce-config-editor';
+import { AdminProductsTab } from '@/components/admin-products-tab';
 
 type Provider = 'dingtalk' | 'wecom' | 'telegram' | 'feishu' | 'slack';
 
@@ -375,7 +376,8 @@ export default function AdminPage() {
   const { t, tApi, locale } = useI18n();
   /** 触发器列表的 map 回调参数名是 t，会遮蔽上面的翻译函数，这里另留一个别名 */
   const translate = t;
-  const [tab, setTab] = useState<'sites' | 'channels' | 'agents' | 'canned' | 'triggers'>('channels');
+  const [tab, setTab] = useState<'sites' | 'channels' | 'agents' | 'canned' | 'triggers' | 'products'>('channels');
+  const [productCount, setProductCount] = useState<number>(0);
   const [sites, setSites] = useState<SiteItem[]>([]);
   const [channels, setChannels] = useState<ChannelItem[]>([]);
   const [agents, setAgents] = useState<AgentItem[]>([]);
@@ -702,6 +704,7 @@ export default function AdminPage() {
               ['agents', t('客服账号 ({n})', { n: agents.length })],
               ['canned', t('快捷话术与标签')],
               ['triggers', t('自动问候与触发器 ({n})', { n: triggers.length })],
+              ['products', productCount > 0 ? t('商品卡片库 ({n})', { n: productCount }) : t('商品卡片库')],
             ] as const
           ).map(([k, label]) => (
             <button
@@ -1658,6 +1661,15 @@ export default function AdminPage() {
               </div>
             </div>
           </div>
+        )}
+
+        {/* Tab 6: Ecommerce Products */}
+        {tab === 'products' && (
+          <AdminProductsTab
+            sites={sites.map((s) => ({ id: s.id, name: s.name, siteKey: s.siteKey }))}
+            notify={notify}
+            onCountChange={setProductCount}
+          />
         )}
       </div>
     </div>

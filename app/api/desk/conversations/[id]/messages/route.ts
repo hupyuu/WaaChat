@@ -23,7 +23,48 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       isInternalNote?: boolean;
     };
     const content = (body.content ?? '').trim();
-    const attachments = Array.isArray(body.attachments) ? body.attachments.slice(0, 5) : [];
+    const safeUrl = (raw?: string) => {
+      const s = (raw || '').trim();
+      if (!s) return '';
+      if (/^https?:\/\//i.test(s) || (s.startsWith('/') && !s.startsWith('//'))) return s.slice(0, 512);
+      return '';
+    };
+    const attachments: AttachmentItem[] = (Array.isArray(body.attachments) ? body.attachments.slice(0, 5) : []).map((a) => {
+      if (a.productCard) {
+        return {
+          url: safeUrl(a.productCard.productUrl),
+          name: String(a.productCard.title || '商品卡片').slice(0, 160),
+          mime: 'application/vnd.waachat.product-card',
+          size: 0,
+          productCard: {
+            id: a.productCard.id,
+            sku: a.productCard.sku ? String(a.productCard.sku).slice(0, 64) : undefined,
+            title: String(a.productCard.title || '').trim().slice(0, 160),
+            description: a.productCard.description ? String(a.productCard.description).trim().slice(0, 400) : undefined,
+            price: String(a.productCard.price ?? '0').slice(0, 32),
+            originalPrice: a.productCard.originalPrice ? String(a.productCard.originalPrice).slice(0, 32) : undefined,
+            currency: a.productCard.currency ? String(a.productCard.currency).slice(0, 12) : 'CNY',
+            imageUrl: safeUrl(a.productCard.imageUrl) || undefined,
+            productUrl: safeUrl(a.productCard.productUrl) || undefined,
+            ctaLabel: a.productCard.ctaLabel ? String(a.productCard.ctaLabel).trim().slice(0, 40) : '立即查看',
+          },
+        };
+      }
+      if (Array.isArray(a.quickReplies)) {
+        const opts = a.quickReplies
+          .map((q) => String(q || '').trim().slice(0, 40))
+          .filter(Boolean)
+          .slice(0, 6);
+        return {
+          url: '',
+          name: 'quick-replies',
+          mime: 'application/vnd.waachat.quick-replies',
+          size: 0,
+          quickReplies: opts,
+        };
+      }
+      return a;
+    });
     const isInternalNote = Boolean(body.isInternalNote);
     if (!content && attachments.length === 0) return fail('消息内容不能为空');
 

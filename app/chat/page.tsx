@@ -8,12 +8,15 @@ import { EmojiPicker } from '@/components/emoji-picker';
 import { BrandLogo } from '@/components/brand-logo';
 import { AgentAvatar } from '@/components/agent-avatar';
 import { IconChevronRight, IconClose, IconHelpCircle, IconPaperclip, IconSend, IconSmile } from '@/components/icons';
+import { ProductCardView, QuickRepliesView, type RichProductCard } from '@/components/rich-message-card';
 
 interface Attachment {
   url: string;
   name: string;
   mime: string;
   size: number;
+  productCard?: RichProductCard;
+  quickReplies?: string[];
 }
 
 interface ChatMessage {
@@ -1021,7 +1024,15 @@ function ChatInner() {
                 {m.content && <div>{m.content}</div>}
                 {m.attachments?.map((att, idx) => (
                   <div key={idx} className="mt-1.5">
-                    {att.mime.startsWith('image/') ? (
+                    {att.productCard ? (
+                      <ProductCardView card={att.productCard} primaryColor={primary} />
+                    ) : att.quickReplies && att.quickReplies.length > 0 ? (
+                      <QuickRepliesView
+                        options={att.quickReplies}
+                        primaryColor={primary}
+                        onPick={(opt) => void sendMessage(opt)}
+                      />
+                    ) : att.mime.startsWith('image/') ? (
                       <a href={withBase(att.url)} target="_blank" rel="noreferrer">
                         <img src={withBase(att.url)} alt={att.name} className="max-w-[220px] rounded-lg border border-black/10" />
                       </a>

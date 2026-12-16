@@ -20,11 +20,28 @@ export interface VisitorRecord {
   lastSeenAt: string;
 }
 
+export interface ProductCardAttachment {
+  id?: number;
+  sku?: string;
+  title: string;
+  description?: string;
+  price: string;
+  originalPrice?: string;
+  currency?: string;
+  imageUrl?: string;
+  productUrl?: string;
+  ctaLabel?: string;
+}
+
 export interface AttachmentItem {
   url: string;
   name: string;
   mime: string;
   size: number;
+  /** 批次 C：富媒体商品卡片 */
+  productCard?: ProductCardAttachment;
+  /** 批次 C：快捷回复按钮选项 */
+  quickReplies?: string[];
 }
 
 export interface MessageRecord {
@@ -591,7 +608,13 @@ export async function addMessage(input: {
   );
 
   if (!input.isInternalNote && input.senderType !== 'system') {
-    const preview = (input.content || (msgType === 'image' ? '[图片]' : '[文件]')).replace(/\s+/g, ' ').slice(0, 200);
+    const productAtt = input.attachments?.find((a) => a.productCard);
+    const fallbackPreview = productAtt?.productCard
+      ? `[商品卡片] ${productAtt.productCard.title}`
+      : msgType === 'image'
+        ? '[图片]'
+        : '[文件]';
+    const preview = (input.content || fallbackPreview).replace(/\s+/g, ' ').slice(0, 200);
     if (input.senderType === 'visitor') {
       await execute(
         `UPDATE lc_conversations
