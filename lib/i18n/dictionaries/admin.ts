@@ -320,6 +320,6 @@ export const adminEn: Dictionary = {
   '默认头像为本站 LOGO，也可从预设里选一个，或自定义上传：':
     'The site logo is the default avatar — pick a preset or upload your own:',
   '自定义上传': 'Upload custom',
-  '支持 png / jpg / webp / gif；不上传自定义头像时使用默认 LOGO。':
-    'png / jpg / webp / gif supported; without a custom upload the default logo is used.',
+  '预设头像分男女与不同装扮、发型；也支持 png / jpg / webp / gif 自定义上传。':
+    'Presets cover men and women in different outfits and hairstyles; png / jpg / webp / gif uploads are supported too.',
 };

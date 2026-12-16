@@ -172,8 +172,11 @@ cd /root/app-waachat
 | 选项 | 说明 |
 |---|---|
 | **本站 LOGO**（默认） | 第一个预设，`public/avatars/default.png`；**没设置过头像的客服默认就是它** |
-| 7 个备用头像 | `public/avatars/avatar-1..7.png`，渐变底 + 白色人像剪影，圆形裁切友好 |
+| **15 个角色头像** | `public/avatars/avatar-01..15.png`，**分男女、不同装扮、不同发型**：<br>男：西装 / 衬衫 / 卫衣 / POLO / 针织衫 / 工装 × 短发 / 寸头 / 光头 / 卷发 / 马尾<br>女：西装 / 衬衫 / 卫衣 / POLO / 针织衫 / 工装 × 长发 / 丸子头 / 马尾 / 卷发 / 波波头 |
 | 自定义上传 | png / jpg / webp / gif，走 `POST /api/admin/upload`（需管理员登录） |
+
+预设头像带**中英文名**（如「男 · 西装 · 短发」/ `Man · Suit · Short hair`），中英界面分别显示，
+鼠标悬停可看名称。
 
 另外每个客服都有独立的「**显示客服头像**」开关。
 

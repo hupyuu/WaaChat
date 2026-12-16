@@ -249,7 +249,7 @@ function BusinessHoursEditor({
   notify: (msg: string) => void;
   onSaved: () => void;
 }) {
-  const { t, tApi } = useI18n();
+  const { t, tApi, locale } = useI18n();
   const [cfg, setCfg] = useState<BusinessHoursConfig>(() => normalizeBusinessHours(site.businessHours));
   const [saving, setSaving] = useState(false);
   const raw = JSON.stringify(site.businessHours ?? null);
@@ -377,7 +377,7 @@ function BusinessHoursEditor({
 
 export default function AdminPage() {
   const router = useRouter();
-  const { t, tApi } = useI18n();
+  const { t, tApi, locale } = useI18n();
   /** 触发器列表的 map 回调参数名是 t，会遮蔽上面的翻译函数，这里另留一个别名 */
   const translate = t;
   const [tab, setTab] = useState<'sites' | 'channels' | 'agents' | 'canned' | 'triggers'>('channels');
@@ -1255,26 +1255,27 @@ export default function AdminPage() {
                       </label>
                     </div>
 
-                    {/* V1.7：预设头像选择器（默认 = 本站 LOGO，另 7 个备用 + 自定义上传） */}
+                    {/* V1.8：预设头像选择器（默认 = 本站 LOGO + 15 个角色头像 + 自定义上传） */}
                     {avatarPicker === a.id && (
                       <div className="mt-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
                         <div className="text-[11px] text-slate-500 mb-2">
                           {t('默认头像为本站 LOGO，也可从预设里选一个，或自定义上传：')}
                         </div>
-                        <div className="flex flex-wrap gap-2">
+                        <div className="grid grid-cols-8 gap-2 max-w-[420px]">
                           {PRESET_AVATARS.map((p) => {
                             const active = (a.avatarUrl || DEFAULT_AVATAR_URL) === p.url;
+                            const name = locale === 'en' ? p.labelEn : p.label;
                             return (
                               <button
                                 key={p.url}
-                                title={p.label}
+                                title={name}
                                 onClick={() => void patchAgent(a.id, { avatarUrl: p.url }, '头像已更新')}
                                 className={`w-10 h-10 rounded-full overflow-hidden border-2 transition ${
                                   active ? 'border-blue-500 ring-2 ring-blue-100' : 'border-slate-200 hover:border-slate-400'
                                 }`}
                               >
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img src={withBase(p.url)} alt={p.label} className="w-full h-full object-cover" />
+                                <img src={withBase(p.url)} alt={name} className="w-full h-full object-cover" />
                               </button>
                             );
                           })}
@@ -1287,7 +1288,7 @@ export default function AdminPage() {
                           </label>
                         </div>
                         <div className="text-[11px] text-slate-400 mt-2">
-                          {t('支持 png / jpg / webp / gif；不上传自定义头像时使用默认 LOGO。')}
+                          {t('预设头像分男女与不同装扮、发型；也支持 png / jpg / webp / gif 自定义上传。')}
                         </div>
                       </div>
                     )}
