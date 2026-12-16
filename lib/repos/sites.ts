@@ -2,6 +2,34 @@ import { decryptSecret, encryptSecret, randomHex } from '../crypto';
 import { execute, query, queryOne } from '../db';
 import { normalizeBusinessHours, type BusinessHours } from '../business-hours';
 
+export interface PreChatField {
+  key: string;
+  label: string;
+  type: 'text' | 'email' | 'tel' | 'select';
+  required: boolean;
+  placeholder?: string;
+  options?: string[];
+}
+
+export interface SiteFaqItem {
+  id: string;
+  question: string;
+  answer: string;
+}
+
+export const DEFAULT_PRECHAT_FIELDS: PreChatField[] = [
+  { key: 'name', label: '您的称呼', type: 'text', required: true, placeholder: '请输入姓名或昵称' },
+  { key: 'email', label: '联系邮箱', type: 'email', required: false, placeholder: 'name@example.com' },
+  { key: 'orderNo', label: '订单号（选填）', type: 'text', required: false, placeholder: '例如：ORD-20260001' },
+  {
+    key: 'topic',
+    label: '咨询类型',
+    type: 'select',
+    required: false,
+    options: ['售前咨询', '订单与物流', '退换货 / 售后', '其他问题'],
+  },
+];
+
 export interface WidgetConfig {
   primaryColor: string;
   position: 'right' | 'left';
@@ -25,6 +53,14 @@ export interface WidgetConfig {
   showAgentAvatars?: boolean;
   /** 批次 A：聊天窗底部是否显示 Powered by WaaChat */
   brandPoweredBy?: boolean;
+  /** 批次 B：聊前表单标题 */
+  preChatTitle?: string;
+  /** 批次 B：聊前表单字段列表 */
+  preChatFields?: PreChatField[];
+  /** 批次 B：访客开聊前的快捷提问芯片（最多 6 条） */
+  quickQuestions?: string[];
+  /** 批次 B：站点自助常见问题（FAQ） */
+  faqs?: SiteFaqItem[];
 }
 
 export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
@@ -43,6 +79,10 @@ export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
   headerStyle: 'gradient',
   showAgentAvatars: true,
   brandPoweredBy: true,
+  preChatTitle: '开始咨询前，请填写基本信息',
+  preChatFields: DEFAULT_PRECHAT_FIELDS,
+  quickQuestions: [],
+  faqs: [],
 };
 
 export interface SiteChannelBinding {

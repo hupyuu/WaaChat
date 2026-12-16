@@ -115,6 +115,7 @@ export async function POST(req: Request) {
           email: visitor.email,
           phone: visitor.phone,
           externalUserId: visitor.externalUserId,
+          preChatCompleted: Boolean((visitor.meta as Record<string, unknown> | null)?.preChatCompleted),
         },
         conversation,
         messages,

@@ -7,7 +7,7 @@ import { useI18n } from '@/components/i18n-provider';
 import { EmojiPicker } from '@/components/emoji-picker';
 import { BrandLogo } from '@/components/brand-logo';
 import { AgentAvatar } from '@/components/agent-avatar';
-import { IconClose, IconPaperclip, IconSend, IconSmile } from '@/components/icons';
+import { IconChevronRight, IconClose, IconHelpCircle, IconPaperclip, IconSend, IconSmile } from '@/components/icons';
 
 interface Attachment {
   url: string;
@@ -60,6 +60,18 @@ interface SessionData {
       headerStyle?: 'gradient' | 'solid';
       showAgentAvatars?: boolean;
       brandPoweredBy?: boolean;
+      requirePreChatForm?: boolean;
+      preChatTitle?: string;
+      preChatFields?: Array<{
+        key: string;
+        label: string;
+        type: 'text' | 'email' | 'tel' | 'select';
+        required: boolean;
+        placeholder?: string;
+        options?: string[];
+      }>;
+      quickQuestions?: string[];
+      faqs?: Array<{ id: string; question: string; answer: string }>;
     };
     /** V1.5 · 批次 7：营业时间原始配置 + 服务端算好的当前状态 */
     businessHours?: unknown;
@@ -82,6 +94,10 @@ interface SessionData {
     id: number;
     visitorToken: string;
     name: string;
+    email?: string;
+    phone?: string;
+    externalUserId?: string | null;
+    preChatCompleted?: boolean;
   };
   conversation: {
     id: number;
@@ -135,6 +151,12 @@ function ChatInner() {
   const [offlineSubmitting, setOfflineSubmitting] = useState(false);
   const [offlineForm, setOfflineForm] = useState({ name: '', email: '', phone: '', content: '' });
   const [offlineTicketNo, setOfflineTicketNo] = useState<string | null>(null);
+  /** 批次 B：聊前表单 & 自助 FAQ */
+  const [preChatCompleted, setPreChatCompleted] = useState(false);
+  const [preChatValues, setPreChatValues] = useState<Record<string, string>>({});
+  const [preChatSubmitting, setPreChatSubmitting] = useState(false);
+  const [faqOpen, setFaqOpen] = useState(false);
+  const [expandedFaqId, setExpandedFaqId] = useState<string | null>(null);
 
   const listRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -215,6 +237,14 @@ function ChatInner() {
         setSession(json.data);
         setMessages(json.data.messages || []);
         setQueue(json.data.queue ?? null);
+        setPreChatCompleted(
+          Boolean(json.data.visitor.preChatCompleted || json.data.visitor.externalUserId),
+        );
+        setPreChatValues({
+          name: json.data.visitor.name && json.data.visitor.name !== '访客' ? json.data.visitor.name : '',
+          email: json.data.visitor.email || '',
+          phone: json.data.visitor.phone || '',
+        });
         setCsatDone(Boolean(json.data.conversation.csatScore));
         // 新会话要重新给一次评价机会
         setCsatSkipped(false);
@@ -575,6 +605,48 @@ function ChatInner() {
   const showPoweredBy = session?.site.widgetConfig.brandPoweredBy !== false;
   const headerAgents = session?.site.agents ?? [];
   const isOnline = !session?.site.business?.offline;
+  const faqs = session?.site.widgetConfig.faqs ?? [];
+  const quickQuestions = session?.site.widgetConfig.quickQuestions ?? [];
+  const preChatFields = session?.site.widgetConfig.preChatFields ?? [];
+  const showPreChat =
+    Boolean(session?.site.widgetConfig.requirePreChatForm) &&
+    preChatFields.length > 0 &&
+    !preChatCompleted &&
+    messages.length === 0 &&
+    isOnline;
+
+  const submitPreChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!session || preChatSubmitting) return;
+    setError('');
+    setPreChatSubmitting(true);
+    try {
+      const res = await fetch('/api/chat/prechat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Visitor-Token': session.visitor.visitorToken,
+        },
+        body: JSON.stringify({
+          siteKey: session.site.siteKey,
+          visitorToken: session.visitor.visitorToken,
+          conversationId: session.conversation.id,
+          fields: preChatValues,
+        }),
+      });
+      const j = (await res.json()) as { ok: boolean; error?: string };
+      if (!j.ok) {
+        setError(j.error ? tApi(j.error) : t('提交失败'));
+        return;
+      }
+      setPreChatCompleted(true);
+      requestAnimationFrame(() => inputRef.current?.focus());
+    } catch {
+      setError(t('提交失败'));
+    } finally {
+      setPreChatSubmitting(false);
+    }
+  };
   const headerBg =
     headerStyle === 'solid'
       ? { backgroundColor: primary }
@@ -636,6 +708,19 @@ function ChatInner() {
           </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
+          {faqs.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setFaqOpen((v) => !v)}
+              className={`text-xs px-2.5 py-1 rounded-lg font-medium inline-flex items-center gap-1 transition-colors ${
+                faqOpen ? 'bg-white text-slate-900' : 'bg-white/20 hover:bg-white/30 text-white'
+              }`}
+              data-testid="chat-faq-toggle"
+            >
+              <IconHelpCircle size={13} />
+              <span>{t('常见问题')}</span>
+            </button>
+          )}
           {session?.conversation.status === 'resolved' && (
             <button
               onClick={() => void initSession(true)}
@@ -699,12 +784,145 @@ function ChatInner() {
         </div>
       )}
 
+      {/* 批次 B：自助 FAQ 抽屉面板 */}
+      {faqOpen && faqs.length > 0 && (
+        <div
+          className="border-b border-slate-200 bg-white max-h-[58%] overflow-y-auto p-3.5 space-y-2 shrink-0 shadow-sm waa-fade-up"
+          data-testid="chat-faq-panel"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-800">{t('常见问题自助解答')}</span>
+            <button
+              type="button"
+              onClick={() => setFaqOpen(false)}
+              className="text-[11px] text-slate-500 hover:text-slate-800"
+            >
+              {t('返回聊天')}
+            </button>
+          </div>
+          <div className="space-y-1.5">
+            {faqs.map((faq) => {
+              const expanded = expandedFaqId === faq.id;
+              return (
+                <div key={faq.id} className="rounded-xl border border-slate-200/90 bg-slate-50/70 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedFaqId(expanded ? null : faq.id)}
+                    className="w-full px-3 py-2 text-left text-xs font-medium text-slate-800 flex items-center justify-between gap-2 hover:bg-slate-100/70"
+                  >
+                    <span>{faq.question}</span>
+                    <IconChevronRight
+                      size={14}
+                      className={`text-slate-400 shrink-0 transition-transform ${expanded ? 'rotate-90' : ''}`}
+                    />
+                  </button>
+                  {expanded && (
+                    <div className="px-3 pb-2.5 pt-0.5 text-xs text-slate-600 whitespace-pre-wrap border-t border-slate-200/60 bg-white">
+                      {faq.answer}
+                      <div className="mt-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFaqOpen(false);
+                            setText(faq.question);
+                            requestAnimationFrame(() => inputRef.current?.focus());
+                          }}
+                          className="text-[11px] font-medium hover:underline"
+                          style={{ color: primary }}
+                        >
+                          {t('仍有疑问？发给在线客服 →')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <div ref={listRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50">
         {session?.site.widgetConfig.welcomeMessage && (
           <div className="flex justify-start">
             <div className="max-w-[82%] rounded-2xl rounded-tl-sm bg-white border border-slate-200 px-3.5 py-2.5 text-sm text-slate-800 shadow-xs">
               {session.site.widgetConfig.welcomeMessage}
             </div>
+          </div>
+        )}
+
+        {/* 批次 B：聊前表单（Pre-chat Survey） */}
+        {showPreChat && (
+          <form
+            onSubmit={submitPreChat}
+            className="rounded-2xl bg-white border border-slate-200/90 p-4 shadow-sm space-y-3 waa-fade-up"
+            data-testid="prechat-form"
+          >
+            <div className="text-xs font-semibold text-slate-800">
+              {session?.site.widgetConfig.preChatTitle || t('开始咨询前，请填写基本信息')}
+            </div>
+            <div className="space-y-2.5">
+              {preChatFields.map((f) => (
+                <div key={f.key}>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    {f.label}
+                    {f.required && <span className="text-rose-500 ml-0.5">*</span>}
+                  </label>
+                  {f.type === 'select' ? (
+                    <select
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2 text-xs text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                      value={preChatValues[f.key] || ''}
+                      onChange={(e) => setPreChatValues((p) => ({ ...p, [f.key]: e.target.value }))}
+                      required={f.required}
+                      data-testid={`prechat-field-${f.key}`}
+                    >
+                      <option value="">{t('请选择…')}</option>
+                      {(f.options || []).map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type={f.type}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2 text-xs text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                      placeholder={f.placeholder || ''}
+                      value={preChatValues[f.key] || ''}
+                      onChange={(e) => setPreChatValues((p) => ({ ...p, [f.key]: e.target.value }))}
+                      required={f.required}
+                      data-testid={`prechat-field-${f.key}`}
+                    />
+                  )}
+                </div>
+              ))}
+            </div>
+            <button
+              type="submit"
+              disabled={preChatSubmitting}
+              className="w-full py-2.5 rounded-xl text-white text-xs font-semibold shadow-xs transition-opacity disabled:opacity-50"
+              style={{ backgroundColor: primary }}
+              data-testid="prechat-submit"
+            >
+              {preChatSubmitting ? t('提交中…') : t('开始对话')}
+            </button>
+          </form>
+        )}
+
+        {/* 批次 B：快捷提问芯片（首次进入未发消息时展示） */}
+        {!showPreChat && messages.length === 0 && quickQuestions.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 pt-0.5 waa-fade-up" data-testid="quick-questions-box">
+            {quickQuestions.map((q, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => void sendMessage(q)}
+                className="text-xs px-3 py-1.5 rounded-full bg-white border border-slate-200/90 text-slate-700 hover:border-blue-400 hover:text-blue-600 shadow-2xs transition-colors"
+                data-testid="quick-question-chip"
+              >
+                {q}
+              </button>
+            ))}
           </div>
         )}
 
@@ -838,6 +1056,7 @@ function ChatInner() {
         </div>
       )}
 
+      {!showPreChat && (
       <div className="px-3 pt-2.5 pb-2 border-t border-slate-200/80 bg-white shrink-0 relative">
         {showEmoji && (
           <div className="absolute bottom-full left-3 mb-2 z-20 waa-fade-up">
@@ -922,6 +1141,7 @@ function ChatInner() {
           </div>
         )}
       </div>
+      )}
 
       {/* V1.5 · 批次 7：离线留言表单弹窗 */}
       {offlineOpen && (

@@ -9,6 +9,7 @@ import { DEFAULT_AVATAR_URL, PRESET_AVATARS } from '@/lib/avatars';
 import { LanguageSwitcher } from '@/components/language-switcher';
 import { useI18n } from '@/components/i18n-provider';
 import { WidgetAppearanceEditor, type SiteWidgetConfig } from '@/components/widget-appearance-editor';
+import { EcommerceConfigEditor } from '@/components/ecommerce-config-editor';
 
 type Provider = 'dingtalk' | 'wecom' | 'telegram' | 'feishu' | 'slack';
 
@@ -1111,6 +1112,8 @@ export default function AdminPage() {
                     </div>
 
                     <WidgetAppearanceEditor site={s} notify={notify} onSaved={() => void loadAll()} />
+
+                    <EcommerceConfigEditor site={s} notify={notify} onSaved={() => void loadAll()} />
 
                     <BusinessHoursEditor site={s} notify={notify} onSaved={() => void loadAll()} />
 

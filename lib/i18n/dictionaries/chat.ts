@@ -84,4 +84,13 @@ export const chatEn: Dictionary = {
   '上传失败': 'Failed to upload the file',
   '提交失败': 'Failed to submit',
   '撤回失败': 'Failed to recall the message',
+
+  // —— 批次 B：聊前表单 & 自助 FAQ ——
+  '常见问题': 'FAQ',
+  '常见问题自助解答': 'Frequently Asked Questions',
+  '返回聊天': 'Back to chat',
+  '仍有疑问？发给在线客服 →': 'Still have questions? Ask an agent →',
+  '开始咨询前，请填写基本信息': 'Please share a few details before we start',
+  '请选择…': 'Select…',
+  '开始对话': 'Start chat',
 };

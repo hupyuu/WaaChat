@@ -355,4 +355,24 @@ export const adminEn: Dictionary = {
   '在线咨询': 'Chat with us',
   '通常在几分钟内回复': 'Typically replies in a few minutes',
   '您好！请问有什么可以帮您？': 'Hello! How can we help you today?',
+
+  // ── 聊前表单、快捷提问与自助 FAQ（电商升级 · 批次 B）────────
+  '聊前表单、快捷提问与自助 FAQ': 'Pre-chat survey, quick questions & FAQ',
+  '聊前表单已开': 'Pre-chat on',
+  '聊前表单关闭': 'Pre-chat off',
+  '{n} 条快捷提问': '{n} quick questions',
+  '{n} 条 FAQ': '{n} FAQs',
+  '配置': 'Configure',
+  '开启聊前表单（Pre-chat Survey，已登录 JWT 用户自动跳过）':
+    'Enable pre-chat survey (automatically skipped for logged-in JWT users)',
+  '表单标题': 'Survey title',
+  '必填': 'Required',
+  '开聊快捷提问芯片（每行一条，最多 6 条，访客点击即可发送）':
+    'Quick question chips (one per line, up to 6; visitors click to send)',
+  '自助常见问题（FAQ，减少重复咨询）': 'Self-service FAQs (reduce repetitive inquiries)',
+  '问题，例如：多久发货？': 'Question, e.g. How fast do you ship?',
+  '回答，例如：现货 24 小时内发出，支持顺丰包邮。': 'Answer, e.g. In-stock orders ship within 24 hours.',
+  '+ 添加': '+ Add',
+  '保存聊前表单与 FAQ': 'Save pre-chat & FAQ',
+  '聊前表单与自助 FAQ 已保存': 'Pre-chat survey & FAQ saved',
 };
