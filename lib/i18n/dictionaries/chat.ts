@@ -43,7 +43,9 @@ export const chatEn: Dictionary = {
   // —— 输入区 ——
   '发送图片/文件': 'Send image / file',
   '插入表情': 'Insert emoji',
-  '输入消息，Enter 发送（支持粘贴截图）…': 'Type a message, press Enter to send (screenshots can be pasted)…',
+  '输入消息…': 'Type here…',
+  'Enter 发送，Shift+Enter 换行，支持粘贴截图':
+    'Enter to send, Shift+Enter for a new line; screenshots can be pasted',
 
   // —— 离线留言弹窗 ——
   '给我们留言': 'Leave us a message',

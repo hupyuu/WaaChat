@@ -537,6 +537,11 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
   `ticket-note-input` `ticket-note-submit` `ticket-count-all` `ticket-count-open` `convert-to-ticket`。
   工单面板根节点是 `div[role="dialog"][aria-label="工单"]`，关闭按钮 `aria-label="关闭工单面板"`。
 - 后台 `PATCH /api/admin/sites/[id]` 用**显式字段列表**（不要 `...body` 展开），`businessHours` 走 `validateBusinessHours`。
+- ⚠️ **限宽只能套一层百分比**：`/chat` 的消息列 `flex flex-col max-w-[82%]` 的宽度是「内容决定」的，
+  气泡上再写一层 `max-w-[82%]` 会按 0.82×0.82 二次压缩 —— 4 个汉字的气泡被压成 2 行（已踩过，现气泡用
+  `max-w-full`，限宽只留外层）。同理 `/desk` 用 `w-full` 外层 + 气泡单层 `max-w-[75%]`，别再加。
+- ⚠️ `/chat` 输入框是 `rows={1}` 的单行高度，**placeholder 必须能一行放下**（中文 ≤ 8 字、英文 ≤ ~15 字符，
+  窄屏 320px 时输入区只剩 ~110px）：完整提示放 `title`；长 placeholder 会被裁掉半截（已踩过）。
 
 ---
 

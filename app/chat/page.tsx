@@ -1013,8 +1013,10 @@ function ChatInner() {
                   </button>
                 )}
               </div>
+              {/* ⚠️ 气泡本身不要再写 max-w-[82%]：外层列宽是「内容决定」的，再套一层百分比会把
+                  窄气泡按 82% 二次压缩（例：「没看到啊」4 个字会被压成 2 行）。外层限宽即可。 */}
               <div
-                className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 text-sm whitespace-pre-wrap break-words ${
+                className={`max-w-full rounded-2xl px-3.5 py-2.5 text-sm whitespace-pre-wrap break-words ${
                   isVisitor
                     ? 'text-white rounded-tr-sm'
                     : 'bg-white border border-slate-200 text-slate-800 rounded-tl-sm shadow-xs'
@@ -1114,7 +1116,8 @@ function ChatInner() {
             ref={inputRef}
             rows={1}
             className="flex-1 resize-none bg-transparent px-1.5 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none max-h-24"
-            placeholder={t('输入消息，Enter 发送（支持粘贴截图）…')}
+            placeholder={t('输入消息…')}
+            title={t('Enter 发送，Shift+Enter 换行，支持粘贴截图')}
             value={text}
             onChange={(e) => {
               setText(e.target.value);
