@@ -7,6 +7,7 @@ import {
   getSiteById,
   sanitizeSiteForAdmin,
   updateSite,
+  validateWidgetDisplayRules,
   type SiteChannelBinding,
   type WidgetConfig,
 } from '@/lib/repos/sites';
@@ -46,12 +47,17 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       if (!checked.ok) return fail(checked.message, 400);
       businessHours = checked.value;
     }
+    let widgetConfig = body.widgetConfig;
+    if (widgetConfig?.displayRules !== undefined) {
+      const checked = validateWidgetDisplayRules(widgetConfig.displayRules);
+      if (!checked.ok) return fail(checked.message, 400);
+      widgetConfig = { ...widgetConfig, displayRules: checked.value };
+    }
     const site = await updateSite(id, {
       name: body.name,
       allowedOrigins: body.allowedOrigins,
       contextWebhookUrl: body.contextWebhookUrl,
-      widgetConfig: body.widgetConfig,
-      isActive: body.isActive,
+      widgetConfig,      isActive: body.isActive,
       rotateSecret: body.rotateSecret,
       channelBindings: body.channelBindings,
       businessHours,

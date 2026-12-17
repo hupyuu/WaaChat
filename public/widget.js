@@ -22,6 +22,14 @@
   var eyeCatcherText = '';
   var eyeDismissedKey = 'waachat_eye_dismissed_' + siteKey;
 
+  // ---- 显示页面规则（后台站点配置 widget_config_json.displayRules） ----
+  // mode: all = 所有页面；include = 仅命中 patterns 的页面；exclude = 除命中之外的所有页面
+  // ⚠️ 规则要等 /api/chat/widget-config 返回，初始按「未知」处理并先隐藏，避免排除页先闪一下图标。
+  var displayRules = { mode: 'all', patterns: [] };
+  var displayRulesKnown = false;
+  // 宿主手动覆盖（window.WaaChat.hide()/show()）：null = 按站点规则
+  var manualVisibility = null;
+
   var root = document.createElement('div');
   root.id = 'waachat-widget-root';
   root.style.cssText =
@@ -56,6 +64,65 @@
       '&embed=1&pageUrl=' +
       encodeURIComponent(window.location.href)
     );
+  }
+
+  // ---- 显示页面规则：判定逻辑必须与 lib/repos/triggers.ts 的 matchesPage 保持一致 ----
+  // 多行/逗号分隔的 patterns，`*` 匹配任意字符，整串匹配 pathname 或完整 href，忽略大小写。
+  function normalizeDisplayRules(raw) {
+    if (!raw || typeof raw !== 'object') return { mode: 'all', patterns: [] };
+    var mode = raw.mode === 'include' || raw.mode === 'exclude' ? raw.mode : 'all';
+    var patterns = [];
+    if (raw.patterns && raw.patterns.length) {
+      for (var i = 0; i < raw.patterns.length; i++) {
+        var p = raw.patterns[i];
+        if (typeof p === 'string' && p.trim()) patterns.push(p.trim());
+      }
+    }
+    return { mode: mode, patterns: patterns };
+  }
+
+  function pagePatternMatches(pattern, path, href) {
+    var re;
+    try {
+      re = new RegExp(
+        '^' + pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$',
+        'i',
+      );
+    } catch (e) {
+      return false;
+    }
+    return re.test(path) || re.test(href);
+  }
+
+  function isPageAllowed(href) {
+    if (displayRules.mode === 'all') return true;
+    // include 但没填规则 → 哪都不显示；exclude 但没填规则 → 哪都显示
+    if (!displayRules.patterns.length) return displayRules.mode === 'exclude';
+    var path = href;
+    var full = href;
+    try {
+      var u = new URL(href);
+      path = u.pathname;
+      full = u.href;
+    } catch (e) {
+      /* 相对地址：直接按原样匹配 */
+    }
+    for (var i = 0; i < displayRules.patterns.length; i++) {
+      if (pagePatternMatches(displayRules.patterns[i], path, full)) {
+        return displayRules.mode === 'include';
+      }
+    }
+    return displayRules.mode === 'exclude';
+  }
+
+  function isDisplayVisible() {
+    if (manualVisibility !== null) return manualVisibility;
+    if (!displayRulesKnown) return false; // 配置还没回来：先不显示（applyVisibility 初始也会隐藏）
+    return isPageAllowed(window.location.href);
+  }
+
+  function applyVisibility() {
+    root.style.display = isDisplayVisible() ? 'flex' : 'none';
   }
 
   /**
@@ -219,7 +286,10 @@
       if (typeof orig !== 'function') return;
       window.history[name] = function () {
         var ret = orig.apply(this, arguments);
-        window.setTimeout(trackPageview, 0);
+        window.setTimeout(function () {
+          trackPageview();
+          applyVisibility(); // SPA 路由切换后重算「当前页面是否显示挂件」
+        }, 0);
         return ret;
       };
     } catch (e) {
@@ -227,7 +297,10 @@
     }
   });
   window.addEventListener('popstate', function () {
-    window.setTimeout(trackPageview, 0);
+    window.setTimeout(function () {
+      trackPageview();
+      applyVisibility();
+    }, 0);
   });
 
   // ------------------------------------------------------------------
@@ -311,6 +384,7 @@
   }
 
   function showRule(rule) {
+    if (!isDisplayVisible()) return; // 当前页面按站点规则不显示挂件 → 不打扰、也不消耗一次触发
     if (open) return; // 已经在聊天就不打扰
     if (bubble && bubble.style.display === 'block') return; // 已有气泡（客服邀请）时不覆盖
     claimRule(rule).then(function (fired) {
@@ -401,6 +475,7 @@
   var bubbleHtml = '';
 
   function showBubble(name, text) {
+    if (!isDisplayVisible()) return;
     if (open) return;
     hideEyeCatcher();
     var safeName = String(name).replace(/[<&>]/g, '');
@@ -452,6 +527,7 @@
   });
 
   function showEyeCatcher() {
+    if (!isDisplayVisible()) return;
     if (open || !eyeCatcherEnabled || !eyeCatcherText) return;
     if (bubble.style.display === 'block') return;
     try {
@@ -542,6 +618,7 @@
   }
 
   function setOpen(next) {
+    if (next && !isDisplayVisible()) return; // 规则不显示/宿主强制隐藏时，不允许弹出（也不提前建会话）
     open = next;
     applyLauncherStyle();
     if (open) {
@@ -567,15 +644,37 @@
     }
   }
 
-  // 拉取站点远端挂件主题配置（颜色、位置、按钮样式、Eye-catcher）
+  // 拉取站点远端挂件配置（颜色、位置、按钮样式、Eye-catcher、显示页面规则）
   function loadWidgetConfig() {
-    if (!window.fetch) return;
+    var rulesTimer = 0;
+    function finishRules() {
+      if (rulesTimer) {
+        window.clearTimeout(rulesTimer);
+        rulesTimer = 0;
+      }
+      if (!displayRulesKnown) {
+        displayRulesKnown = true;
+        applyVisibility();
+      }
+    }
+    if (!window.fetch) {
+      finishRules();
+      return;
+    }
+    // 兜底：配置接口超时/失败也要放行（fail-open），不能让入口一直隐身
+    rulesTimer = window.setTimeout(finishRules, 1500);
     window
       .fetch(baseUrl + '/api/chat/widget-config?siteKey=' + enc(siteKey))
       .then(function (r) {
         return r.json();
       })
       .then(function (json) {
+        if (json && json.ok && json.data && json.data.widgetConfig) {
+          displayRules = normalizeDisplayRules(json.data.widgetConfig.displayRules);
+        }
+        finishRules();
+        // 规则可能在超时之后才回来：即使已经放行过，也要按真实规则再收敛一次
+        applyVisibility();
         if (!json || !json.ok || !json.data || !json.data.widgetConfig) return;
         var wc = json.data.widgetConfig;
         if (wc.primaryColor && !script.getAttribute('data-color')) color = wc.primaryColor;
@@ -595,7 +694,7 @@
         }
       })
       .catch(function () {
-        /* 静默降级为脚本默认配置 */
+        finishRules(); // 静默降级为脚本默认配置
       });
   }
 
@@ -659,6 +758,26 @@
     toggle: function () {
       setOpen(!open);
     },
+    /** 宿主手动隐藏入口（全屏/投屏等规则不适用的场景）；一直生效到 show()/auto() */
+    hide: function () {
+      manualVisibility = false;
+      applyVisibility();
+    },
+    /** 宿主手动显示入口（覆盖站点「显示页面」规则） */
+    show: function () {
+      manualVisibility = true;
+      applyVisibility();
+    },
+    /** 取消手动覆盖，恢复按站点「显示页面」规则判断 */
+    auto: function () {
+      manualVisibility = null;
+      applyVisibility();
+    },
+    /** setVisible(true/false)；传 null 等价 auto() */
+    setVisible: function (visible) {
+      manualVisibility = visible === null || visible === undefined ? null : !!visible;
+      applyVisibility();
+    },
     /** 手动上报一次浏览（宿主站点做虚拟路由时可用） */
     track: function () {
       trackPageview();
@@ -687,12 +806,14 @@
   root.appendChild(btn);
   document.body.appendChild(root);
 
-  // ---- 启动：拉取挂件外观配置 + 首次 pageview + 定时心跳 + 离开上报 ----
+  // ---- 启动：先按「规则未知」隐藏（避免排除页闪一下），配置回来后决定是否显示 ----
+  applyVisibility();
   loadWidgetConfig();
   trackPageview();
   window.setInterval(function () {
     if (window.location.href !== lastPageUrl) {
       trackPageview(); // SPA 路由变了（history 包装失败时的兜底）
+      applyVisibility();
     } else {
       postPresence('heartbeat');
     }

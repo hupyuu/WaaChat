@@ -19,6 +19,7 @@ export interface SiteWidgetConfig {
   headerStyle?: 'gradient' | 'solid';
   showAgentAvatars?: boolean;
   brandPoweredBy?: boolean;
+  displayRules?: { mode: 'all' | 'include' | 'exclude'; patterns: string[] };
 }
 
 const COLOR_PRESETS = ['#2563eb', '#4f46e5', '#059669', '#0f172a', '#e11d48', '#d97706'];
@@ -35,6 +36,12 @@ export function WidgetAppearanceEditor({
   const { t, tApi } = useI18n();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [displayMode, setDisplayMode] = useState<'all' | 'include' | 'exclude'>(
+    site.widgetConfig.displayRules?.mode || 'all',
+  );
+  const [displayPatternsText, setDisplayPatternsText] = useState(
+    (site.widgetConfig.displayRules?.patterns || []).join('\n'),
+  );
   const [cfg, setCfg] = useState<SiteWidgetConfig>(() => ({
     ...site.widgetConfig,
     launcherStyle: site.widgetConfig.launcherStyle || 'circle',
@@ -49,10 +56,17 @@ export function WidgetAppearanceEditor({
   const save = async () => {
     setSaving(true);
     try {
+      const displayRules = {
+        mode: displayMode,
+        patterns: displayPatternsText
+          .split(/[\n,]/)
+          .map((s) => s.trim())
+          .filter(Boolean),
+      };
       const res = await fetch(`/api/admin/sites/${site.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ widgetConfig: cfg }),
+        body: JSON.stringify({ widgetConfig: { ...cfg, displayRules } }),
       });
       const j = (await res.json()) as { ok: boolean; error?: string };
       if (!j.ok) {
@@ -241,6 +255,40 @@ export function WidgetAppearanceEditor({
                   <span className="text-slate-600">{t('显示 Powered by WaaChat')}</span>
                 </label>
               </div>
+            </div>
+
+            <div className="pt-1 border-t border-slate-200/80 space-y-1.5">
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-slate-500">{t('显示页面')}</span>
+                <select
+                  className="border border-slate-200 rounded-lg px-2 py-1 bg-white"
+                  value={displayMode}
+                  onChange={(e) => setDisplayMode(e.target.value as 'all' | 'include' | 'exclude')}
+                  data-testid={`wa-display-mode-${site.siteKey}`}
+                >
+                  <option value="all">{t('所有页面')}</option>
+                  <option value="include">{t('仅以下页面')}</option>
+                  <option value="exclude">{t('除以下页面之外')}</option>
+                </select>
+              </div>
+              {displayMode !== 'all' && (
+                <>
+                  <label className="block text-[11px] text-slate-500">
+                    {t('页面匹配（多个用换行或逗号分隔，* 匹配任意字符）')}
+                  </label>
+                  <textarea
+                    rows={2}
+                    className="w-full border border-slate-200 rounded-lg px-2 py-1.5 bg-white font-mono text-[11px]"
+                    placeholder={'/pricing\n/products/*'}
+                    value={displayPatternsText}
+                    onChange={(e) => setDisplayPatternsText(e.target.value)}
+                    data-testid={`wa-display-patterns-${site.siteKey}`}
+                  />
+                </>
+              )}
+              <p className="text-[10px] text-slate-400">
+                {t('只控制悬浮入口；已打开的聊天窗口不受影响。')}
+              </p>
             </div>
 
             <div className="pt-1">

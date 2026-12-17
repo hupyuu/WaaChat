@@ -542,6 +542,16 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
   `max-w-full`，限宽只留外层）。同理 `/desk` 用 `w-full` 外层 + 气泡单层 `max-w-[75%]`，别再加。
 - ⚠️ `/chat` 输入框是 `rows={1}` 的单行高度，**placeholder 必须能一行放下**（中文 ≤ 8 字、英文 ≤ ~15 字符，
   窄屏 320px 时输入区只剩 ~110px）：完整提示放 `title`；长 placeholder 会被裁掉半截（已踩过）。
+- **挂件「显示页面」规则**：`lc_sites.widget_config_json.displayRules = { mode: 'all' | 'include' | 'exclude', patterns: string[] }`
+  （默认 `all`，不用迁移）。后台在「接入站点 → 挂件外观」里编辑（`wa-display-mode-<siteKey>` /
+  `wa-display-patterns-<siteKey>`），保存走现有 `PATCH /api/admin/sites/[id]` 的 `widgetConfig`，
+  校验文案：`显示页面规则格式不正确` / `无效的显示页面模式` / `页面匹配规则不能超过 50 条` /
+  `请填写页面匹配规则` / `页面匹配规则单条不能超过 255 个字符`。
+  `patterns` 与触发器 `page_match` **同语义**（`*` 通配、整串匹配 pathname 或完整 href、忽略大小写）。
+  `widget.js` 拿到规则前**先隐藏**（避免排除页闪现），1.5s 超时/接口失败 fail-open；
+  SPA 路由重算复用已包的 `history.pushState/replaceState` + `popstate`；已打开的聊天窗口随根节点一起隐藏、
+  iframe 不销毁。宿主可用 `window.WaaChat.hide()/show()/auto()/setVisible()` 覆盖站点规则（`auto()` 恢复按规则）。
+  ⚠️ 规则**只控制悬浮入口**；要「完全不加载 / 不上报 presence」的页面，必须接入站自己不注入 `widget.js`。
 
 ---
 

@@ -17,6 +17,71 @@ export interface SiteFaqItem {
   answer: string;
 }
 
+/**
+ * 挂件显示页面规则：
+ *   all     = 所有页面都显示（默认）
+ *   include = 只在命中 patterns 的页面显示
+ *   exclude = 除命中 patterns 的页面之外都显示
+ * patterns 的语法与「触发器 → 指定页面」的 page_match 一致：`*` 匹配任意字符，整串匹配
+ * pathname 或完整 href，大小写不敏感（见 lib/repos/triggers.ts 的 matchesPage）。
+ */
+export type WidgetDisplayMode = 'all' | 'include' | 'exclude';
+
+export interface WidgetDisplayRules {
+  mode: WidgetDisplayMode;
+  patterns: string[];
+}
+
+export const DEFAULT_WIDGET_DISPLAY_RULES: WidgetDisplayRules = { mode: 'all', patterns: [] };
+export const MAX_WIDGET_DISPLAY_PATTERNS = 50;
+export const MAX_WIDGET_DISPLAY_PATTERN_LEN = 255;
+
+/** 容错读取（老数据 / 手改 JSON / 非法值 → 回落为「所有页面」），不会抛错 */
+export function normalizeWidgetDisplayRules(raw: unknown): WidgetDisplayRules {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_WIDGET_DISPLAY_RULES };
+  const r = raw as { mode?: unknown; patterns?: unknown };
+  const mode: WidgetDisplayMode = r.mode === 'include' || r.mode === 'exclude' ? r.mode : 'all';
+  const patterns = Array.isArray(r.patterns)
+    ? r.patterns
+        .filter((p): p is string => typeof p === 'string')
+        .map((p) => p.trim())
+        .filter(Boolean)
+    : [];
+  return { mode, patterns };
+}
+
+/** 后台保存前的严格校验（错误文案直接显示给管理员） */
+export function validateWidgetDisplayRules(
+  raw: unknown,
+): { ok: true; value: WidgetDisplayRules } | { ok: false; message: string } {
+  if (!raw || typeof raw !== 'object') return { ok: false, message: '显示页面规则格式不正确' };
+  const r = raw as { mode?: unknown; patterns?: unknown };
+  if (r.mode !== 'all' && r.mode !== 'include' && r.mode !== 'exclude') {
+    return { ok: false, message: '无效的显示页面模式' };
+  }
+  if (r.patterns !== undefined && !Array.isArray(r.patterns)) {
+    return { ok: false, message: '页面匹配规则格式不正确' };
+  }
+  const list = (r.patterns as unknown[] | undefined) ?? [];
+  const patterns: string[] = [];
+  for (const item of list) {
+    if (typeof item !== 'string') return { ok: false, message: '页面匹配规则格式不正确' };
+    const p = item.trim();
+    if (!p) continue;
+    if (p.length > MAX_WIDGET_DISPLAY_PATTERN_LEN) {
+      return { ok: false, message: `页面匹配规则单条不能超过 ${MAX_WIDGET_DISPLAY_PATTERN_LEN} 个字符` };
+    }
+    if (!patterns.includes(p)) patterns.push(p);
+  }
+  if (patterns.length > MAX_WIDGET_DISPLAY_PATTERNS) {
+    return { ok: false, message: `页面匹配规则不能超过 ${MAX_WIDGET_DISPLAY_PATTERNS} 条` };
+  }
+  if (r.mode !== 'all' && patterns.length === 0) {
+    return { ok: false, message: '请填写页面匹配规则' };
+  }
+  return { ok: true, value: { mode: r.mode, patterns } };
+}
+
 export const DEFAULT_PRECHAT_FIELDS: PreChatField[] = [
   { key: 'name', label: '您的称呼', type: 'text', required: true, placeholder: '请输入姓名或昵称' },
   { key: 'email', label: '联系邮箱', type: 'email', required: false, placeholder: 'name@example.com' },
@@ -61,6 +126,8 @@ export interface WidgetConfig {
   quickQuestions?: string[];
   /** 批次 B：站点自助常见问题（FAQ） */
   faqs?: SiteFaqItem[];
+  /** 批次 E：挂件只在某些页面显示 / 只在排除某些页面之后显示 */
+  displayRules?: WidgetDisplayRules;
 }
 
 export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
@@ -83,6 +150,7 @@ export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
   preChatFields: DEFAULT_PRECHAT_FIELDS,
   quickQuestions: [],
   faqs: [],
+  displayRules: DEFAULT_WIDGET_DISPLAY_RULES,
 };
 
 export interface SiteChannelBinding {
@@ -161,7 +229,7 @@ function parseWidgetConfig(raw: WidgetConfig | string | null): WidgetConfig {
   } else if (raw && typeof raw === 'object') {
     parsed = raw;
   }
-  return { ...DEFAULT_WIDGET_CONFIG, ...parsed };
+  return { ...DEFAULT_WIDGET_CONFIG, ...parsed, displayRules: normalizeWidgetDisplayRules(parsed.displayRules) };
 }
 
 function parseExtra(raw: Record<string, string> | string | null): Record<string, string> {

@@ -1,7 +1,14 @@
 import { requireAdmin } from '@/lib/auth';
 import { fail, handleApiError, ok } from '@/lib/http';
 import { validateBusinessHours } from '@/lib/business-hours';
-import { createSite, listSites, sanitizeSiteForAdmin, type SiteChannelBinding, type WidgetConfig } from '@/lib/repos/sites';
+import {
+  createSite,
+  listSites,
+  sanitizeSiteForAdmin,
+  validateWidgetDisplayRules,
+  type SiteChannelBinding,
+  type WidgetConfig,
+} from '@/lib/repos/sites';
 
 function normalizeRoutingMode(raw?: string): 'manual' | 'round_robin' | 'least_busy' | undefined {
   return raw === 'manual' || raw === 'round_robin' || raw === 'least_busy' ? raw : undefined;
@@ -37,12 +44,18 @@ export async function POST(req: Request) {
       if (!checked.ok) return fail(checked.message, 400);
       businessHours = checked.value;
     }
+    let widgetConfig = body.widgetConfig;
+    if (widgetConfig?.displayRules !== undefined) {
+      const checked = validateWidgetDisplayRules(widgetConfig.displayRules);
+      if (!checked.ok) return fail(checked.message, 400);
+      widgetConfig = { ...widgetConfig, displayRules: checked.value };
+    }
     const site = await createSite({
       siteKey: body.siteKey || '',
       name: body.name || '',
       allowedOrigins: body.allowedOrigins,
       contextWebhookUrl: body.contextWebhookUrl,
-      widgetConfig: body.widgetConfig,
+      widgetConfig,
       routingMode: normalizeRoutingMode(body.routingMode),
       autoTransferSec: body.autoTransferSec,
       businessHours,

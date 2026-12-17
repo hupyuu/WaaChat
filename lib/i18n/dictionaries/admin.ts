@@ -348,6 +348,12 @@ export const adminEn: Dictionary = {
   '例如：有任何商品或订单问题？随时问我 👋': 'e.g. Questions about products or orders? Chat with us 👋',
   '顶部展示在线客服头像': 'Show online agent avatars in header',
   '显示 Powered by WaaChat': 'Show Powered by WaaChat',
+  '显示页面': 'Show on pages',
+  '所有页面': 'All pages',
+  '仅以下页面': 'Only these pages',
+  '除以下页面之外': 'All except these pages',
+  '只控制悬浮入口；已打开的聊天窗口不受影响。':
+    'Only controls the floating launcher; an already-open chat window is not affected.',
   '保存挂件外观': 'Save appearance',
   '保存挂件外观失败': 'Failed to save widget appearance',
   '挂件外观已保存': 'Widget appearance saved',
