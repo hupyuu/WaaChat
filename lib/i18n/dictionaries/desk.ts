@@ -30,6 +30,7 @@ export const deskEn: Dictionary = {
   '接待中': 'In chat',
   '已解决': 'Resolved',
   '离线留言': 'Offline message',
+  '机器人接待': 'Bot chat',
   '待处理': 'Open',
   '处理中': 'In progress',
   '已关闭': 'Closed',

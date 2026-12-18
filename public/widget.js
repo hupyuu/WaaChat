@@ -576,9 +576,9 @@
   btn.appendChild(badge);
 
   // 悬浮图标尺寸表（后台「挂件外观 → 悬浮图标大小」）
-  var LAUNCHER_SIZE_PX = { small: 44, medium: 54, large: 64 };
-  var LAUNCHER_ICON_PX = { small: 20, medium: 24, large: 28 };
-  var LAUNCHER_FONT_PX = { small: 13, medium: 14, large: 15 };
+  var LAUNCHER_SIZE_PX = { small: 34, medium: 44, large: 54 };
+  var LAUNCHER_ICON_PX = { small: 17, medium: 20, large: 24 };
+  var LAUNCHER_FONT_PX = { small: 12, medium: 13, large: 14 };
 
   function applyLauncherStyle() {
     var isPill = launcherStyle === 'pill' && !open;

@@ -46,6 +46,12 @@ export const chatEn: Dictionary = {
   '输入消息…': 'Type here…',
   'Enter 发送，Shift+Enter 换行，支持粘贴截图':
     'Enter to send, Shift+Enter for a new line; screenshots can be pasted',
+  // —— 知识库问答机器人 ——
+  '{name} 正在为您解答': '{name} is answering your questions',
+  '转人工客服': 'Talk to a human',
+  '转接中…': 'Transferring…',
+  '转接失败': 'Transfer failed',
+  '机器人': 'Bot',
 
   // —— 离线留言弹窗 ——
   '给我们留言': 'Leave us a message',

@@ -59,12 +59,12 @@ export async function handleOfflineCapture(
   // 已有客服在接待 → 正常聊天，不走离线留言
   if (conv.status === 'active' || conv.status === 'resolved' || conv.assignedAgentId) return none;
 
-  // 排队中 → 离线留言（原子条件：仍无人接手）
-  if (conv.status === 'queued') {
+  // 排队中 / 机器人会话（离线表单复用）→ 离线留言（原子条件：仍无人接手）
+  if (conv.status === 'queued' || conv.status === 'bot') {
     await execute(
       `UPDATE lc_conversations
           SET status = 'offline'
-        WHERE id = ? AND status = 'queued' AND assigned_agent_id IS NULL`,
+        WHERE id = ? AND status IN ('queued','bot') AND assigned_agent_id IS NULL`,
       [conv.id],
     );
   }

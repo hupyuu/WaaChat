@@ -78,7 +78,7 @@ interface Conversation {
   visitorPhone: string;
   visitorEmail: string;
   visitorExternalId: string | null;
-  status: 'queued' | 'active' | 'resolved' | 'offline';
+  status: 'queued' | 'active' | 'resolved' | 'offline' | 'bot';
   assignedAgentId: number | null;
   assignedAgentName: string | null;
   unreadAgentCount: number;
@@ -102,7 +102,7 @@ interface Attachment {
 
 interface Message {
   id: number;
-  senderType: 'visitor' | 'agent' | 'system';
+  senderType: 'visitor' | 'agent' | 'system' | 'bot';
   /** 发送者 id（字符串化）；客服消息 = 客服 id，用于判断「是不是我发的」 */
   senderId: string;
   senderName: string;
@@ -170,18 +170,19 @@ function formatDuration(sec: number, t: TranslateFn): string {
 // V1.5 · 批次 6：历史搜索 / 访客档案 / 导出与邮件发送
 // ------------------------------------------------------------------
 
-type ConvStatus = 'queued' | 'active' | 'resolved' | 'offline';
+type ConvStatus = 'queued' | 'active' | 'resolved' | 'offline' | 'bot';
 
 const CONV_STATUS_LABEL: Record<ConvStatus, string> = {
   queued: '排队中',
   active: '接待中',
   resolved: '已解决',
   offline: '离线留言',
+  bot: '机器人接待',
 };
 
 interface SearchMatch {
   messageId: number;
-  senderType: 'visitor' | 'agent' | 'system';
+  senderType: 'visitor' | 'agent' | 'system' | 'bot';
   senderName: string;
   isInternalNote: boolean;
   snippet: string;
@@ -310,8 +311,14 @@ function highlightText(text: string, keyword: string): React.ReactNode {
   return parts.length ? parts : text;
 }
 
-function senderRoleLabel(senderType: 'visitor' | 'agent' | 'system', t: TranslateFn): string {
-  return senderType === 'visitor' ? t('访客') : senderType === 'agent' ? t('客服') : t('系统');
+function senderRoleLabel(senderType: 'visitor' | 'agent' | 'system' | 'bot', t: TranslateFn): string {
+  return senderType === 'visitor'
+    ? t('访客')
+    : senderType === 'agent'
+      ? t('客服')
+      : senderType === 'bot'
+        ? t('机器人')
+        : t('系统');
 }
 
 /** 从 Content-Disposition 里取文件名（优先 filename*=UTF-8''…） */

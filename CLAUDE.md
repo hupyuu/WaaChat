@@ -108,6 +108,7 @@ WaaChat 必须能被**独立部署 / 独立迁移 / 开源**。因此：
 |---|---|
 | **新表** | `db/schema.sql`（`CREATE TABLE IF NOT EXISTS`，本身幂等） |
 | **给老表补列 / 补索引** | `lib/migrations.ts`（`COLUMN_MIGRATIONS` / `INDEX_MIGRATIONS`，`information_schema` 判定 + 记进 `lc_schema_migrations`） |
+| **改 ENUM / 其它无法用列·索引表达的改表** | `lib/migrations.ts` 的 `SQL_MIGRATIONS`（直接跑幂等 DDL；已用它把 status / sender_type 扩成含 `bot`） |
 
 - MySQL 8 **不支持** `ADD COLUMN IF NOT EXISTS` / `INSERT … RETURNING`。
 - ⚠️ **`db/schema.sql` 里不要写 `--` 注释行**：`ensureSchema()` 会把「以 `--` 开头的整段」当注释丢掉，
@@ -159,7 +160,7 @@ WaaChat 必须能被**独立部署 / 独立迁移 / 开源**。因此：
 │       ├── uploads/             # 上传 + [...segments] 读取
 │       └── health/
 ├── components/emoji-picker.tsx
-├── db/schema.sql                # 19 张表，幂等，无 `--` 注释
+├── db/schema.sql                # 20 张表，幂等，无 `--` 注释
 ├── lib/
 │   ├── auth.ts http.ts db.ts redis.ts crypto.ts realtime.ts migrations.ts
 │   ├── base-path.ts             # BASE_PATH / withBase
@@ -233,11 +234,11 @@ Docker 网关 `172.18.0.1`。
 
 ## 5. 数据库
 
-**19 张表**在 `db/schema.sql`（前缀 `lc_`）+ 迁移登记表 `lc_schema_migrations`（由 `lib/migrations.ts` 建）：
+**20 张表**在 `db/schema.sql`（前缀 `lc_`）+ 迁移登记表 `lc_schema_migrations`（由 `lib/migrations.ts` 建）：
 `lc_agents` `lc_sites` `lc_agent_sites`（当前未使用） `lc_channels` `lc_site_channels` `lc_visitors`
 `lc_conversations` `lc_conversation_bindings` `lc_conversation_participants` `lc_messages` `lc_tags`
 `lc_conversation_tags` `lc_canned_responses` `lc_visitor_sessions` `lc_visitor_pageviews` `lc_triggers`
-`lc_trigger_fires` `lc_tickets` `lc_ticket_notes` `lc_schema_migrations`。
+`lc_trigger_fires` `lc_tickets` `lc_ticket_notes` `lc_kb_entries` `lc_schema_migrations`。
 
 **访问层** `lib/db.ts`：`getPool()`（`connectionLimit: 15`，`utf8mb4`，`dateStrings: true`）、
 `query` / `queryOne` / `execute` / `transaction`；`execute` 返回 `{ affectedRows, insertId }`。
@@ -317,14 +318,16 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
 
 ## 9. 会话与消息语义
 
-**状态**：`queued | active | resolved | offline`；「打开」= `queued|active|offline`。
+**状态**：`queued | active | resolved | offline | bot`；「打开」= `queued|active|offline`（`bot` 是机器人接待，不算人工排队）。
+`lc_messages.sender_type` 另有 `bot`（机器人回复）；`bot` 消息只推访客侧，不进人工未读、不跑分配 / IM 通知。
 
 **写入副作用（`addMessage` 等）**
-- 客服回复（`sender_type='agent'`）：`queued|offline` → `active`；
+- 客服回复（`sender_type='agent'`）：`queued|offline|bot` → `active`；
   `first_response_at = COALESCE(first_response_at, NOW())`；清 `unread_agent_count`；`unread_visitor_count++`。
   客服回复还会**自动认领**未分配会话（`app/api/desk/conversations/[id]/messages/route.ts`，
   内部备注 / 参与者除外）。
-- 访客消息：`unread_agent_count++`、更新预览与时间；`resolved` 会**复活**成 `queued`（`queued_at=NOW()`）。
+- 访客消息：bot 会话**不**加 `unread_agent_count`（其余正常 +1）、更新预览与时间；`resolved` 会**复活**成 `queued`（`queued_at=NOW()`）。
+- 机器人回复（`sender_type='bot'`）：只更新预览 / `last_message_at` / `unread_visitor_count`，**不动**会话状态和 `first_response_at`。
 - 系统消息 / 内部备注：**不动**任何计数。
 
 **消息编辑 / 撤回（批次 5，`lib/message-actions.ts`）**
@@ -338,7 +341,7 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
 **IM 渠道来源的消息只读**（不可编辑 / 撤回）—— 保护 `lc_messages` 的 `UNIQUE(source, external_msg_id)`。
 
 **路由（`lib/repos/routing.ts`）**
-- `claimForAgent` 只认 `status IN ('queued','active','offline')`。
+- `claimForAgent` 只认 `status IN ('queued','active','offline','bot')`（人工可以从「全部」里接手机器人会话）。
 - **离线会话不占容量、不会被自动分配**，只能人工认领 / 回复 / 转接来推进。
 - 生产环境 `routing_mode = manual`（**验收时不要改成自动**，会污染队列）。
 
@@ -524,11 +527,37 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
 
 ---
 
+## 11.6 知识库问答机器人（批次 F，已交付、已部署、已验收）
+
+- 新表 `lc_kb_entries`（site_id / question / answer / keywords / category / is_active / sort_order）；
+  后台新增「知识库问答」tab（`components/admin-kb-tab.tsx`）按站点增删改、启用/停用；API
+  `GET/POST /api/admin/kb`、`PATCH/DELETE /api/admin/kb/[id]`。
+- 站点配置在 `widget_config_json`（不需要迁移）：`botEnabled`（默认 **true**）、`botName`（默认「智能助手」）、
+  `botFallback`（默认兜底文案）。默认即「新会话先由机器人接待」，后台可按站点关闭。
+- `POST /api/chat/session` 创建新会话时会传 `botMode`：开启 → `status='bot'`；「离线留言 / 客服邀请」入口不传
+  （强制 `queued`）。`lc_conversations.status` 因此多出 `bot`，`lc_messages.sender_type` 多出 `bot`
+  （`lib/migrations.ts` 的 `SQL_MIGRATIONS` 扩的 ENUM，别再用普通列迁移）。
+- 机器人会话里访客发消息：消息路由在 status=`bot` 时走 `lib/bot.ts`；`lib/bot-match.ts` 做
+  「归一化问题包含 + 关键词 + 单/双字 Dice（阈值 0.55）」匹配，命中回 KB 答案，否则回 `botFallback`。
+  机器人消息 `sender_type='bot'`：**不加人工未读、不发 desk SSE、不通知 IM、不跑分配 / 离线工单**。
+- 转人工：聊天页 `[data-testid="bot-mode-bar"]` 的 `[data-testid="handoff-to-human"]` 调
+  `POST /api/chat/conversations/[id]/handoff`；或访客发「转人工 / 人工客服 / 我要人工客服」等自动触发。
+  `status bot → queued`、`unread_agent_count=GREATEST(...,1)`；在线时写系统消息「已为您转接人工客服，请稍候。」、
+  推 desk `conversation.created`、通知 IM、跑一轮分配；站点离线则复用 `handleOfflineCapture` 建离线工单。
+  **幂等**：已经不在 `bot` 的会话重复调用不再写消息、不再通知。
+- desk 默认「进行中」列表不含 `bot` 会话；「全部」/ 搜索 / 访客档案可见（状态「机器人接待」）。客服回复或接单会让
+  `bot → active`，之后是正常人工会话。`lib/repos/reports.ts` 的报表查询已用 `c.status <> 'bot'` 排除机器人会话。
+- 站点关闭 `botEnabled` 后：新会话直接 `queued` 走人工；已在 `bot` 的会话在访客下次进入 / 发消息时自动转人工。
+- 聊天页 `[data-testid="bot-mode-bar"]` 显示机器人名称 + 转人工按钮；机器人消息在消息流里是普通左侧气泡，
+  meta 行带「机器人」小标签。`lib/bot.ts` 取名称 / 兜底：站点配置非空优先，否则用默认常量。
+
+---
+
 ## 12. 前端页面与 testid
 
 - `/chat`（访客）：`offline-banner` `open-offline-form` `offline-content` `offline-name` `offline-phone`
   `offline-email` `offline-submit` `offline-ticket`；提交时带 header `X-Visitor-Token`。
-- `/admin`：tab `channels | sites | agents | canned | triggers`，**默认 `channels`**（营业时间编辑器在「接入站点」里，
+- `/admin`：tab `channels | sites | agents | canned | triggers | products | kb`，**默认 `channels`**（营业时间编辑器在「接入站点」里，
   验收要先点 `getByRole('button', { name: /接入站点/ })`）；`business-hours-<siteKey>` `bh-enabled-<siteKey>`
   `bh-timezone-<siteKey>` `bh-day-<key>-<siteKey>` `bh-start-<key>-<siteKey>` `bh-end-<key>-<siteKey>`
   `bh-save-<siteKey>`。**新建站点表单不带 `businessHours`**。
@@ -552,7 +581,7 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
   SPA 路由重算复用已包的 `history.pushState/replaceState` + `popstate`；已打开的聊天窗口随根节点一起隐藏、
   iframe 不销毁。宿主可用 `window.WaaChat.hide()/show()/auto()/setVisible()` 覆盖站点规则（`auto()` 恢复按规则）。
   ⚠️ 规则**只控制悬浮入口**；要「完全不加载 / 不上报 presence」的页面，必须接入站自己不注入 `widget.js`。
-- **挂件悬浮图标**：`widgetConfig.launcherSize = 'small' | 'medium' | 'large'`（44 / 54 / 64px，默认 medium）；
+- **挂件悬浮图标**：`widgetConfig.launcherSize = 'small' | 'medium' | 'large'`（34 / 44 / 54px，默认 medium）；
   后台在「挂件外观」里选（`wa-launcher-size-<siteKey>`），预览按 2/3 缩放（`wa-preview-launcher-<siteKey>`）。
   `widget.js` 在聊天窗口打开时**隐藏悬浮按钮**（`applyLauncherStyle` 里 `display:none`），并在根节点写
   `data-open="1"`（关闭时移除）—— 宿主自加的角标（如 waayun 的「×」）要跟着隐藏就靠它；聊天的关闭走聊天窗头部按钮。

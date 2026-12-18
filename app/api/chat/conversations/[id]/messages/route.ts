@@ -9,6 +9,9 @@ import {
 } from '@/lib/repos/conversations';
 import { authorizeVisitor } from '@/lib/visitor-auth';
 import { handleOfflineCapture } from '@/lib/offline';
+import { getSiteById } from '@/lib/repos/sites';
+import { isHumanTransferRequest } from '@/lib/bot-match';
+import { produceBotReply, transferBotToHuman } from '@/lib/bot';
 
 export async function OPTIONS(req: Request) {
   return new Response(null, { status: 204, headers: corsHeaders(req.headers.get('origin')) });
@@ -51,6 +54,45 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       attachments,
       source: 'web',
     });
+
+    // 知识库机器人：status='bot' 的会话由机器人先答；不推工作台、不通知 IM、不跑分配 / 离线工单
+    if (conv.status === 'bot') {
+      await publishChatEvent(conv.id, { type: 'message.created', payload: { message } });
+      const site = await getSiteById(conv.siteId);
+      if (!site) throw new Error('站点不存在');
+
+      const wantsHuman =
+        site.widgetConfig.botEnabled === false ||
+        isHumanTransferRequest(content) ||
+        (!content && attachments.length > 0);
+      if (wantsHuman) {
+        const handoff = await transferBotToHuman({
+          conversationId: conv.id,
+          siteId: conv.siteId,
+          visitorId: visitor.id,
+          visitorName: visitor.name || '访客',
+          visitorContact: visitor.phone || visitor.email || '',
+          lastVisitorText: content || '[图片/附件]',
+        });
+        return ok(
+          {
+            message,
+            handoff: true,
+            handoffMessage: handoff.message,
+            conversation: handoff.conversation,
+            queue: handoff.queue,
+            offline: handoff.offline,
+            ticket: handoff.ticket,
+          },
+          201,
+          headers,
+        );
+      }
+
+      const botMessage = await produceBotReply(site, conv.id, content);
+      const queue = await getQueueInfo(conv.id, conv.siteId);
+      return ok({ message, botMessage, queue, offline: false, ticket: null }, 201, headers);
+    }
 
     await Promise.all([
       publishChatEvent(conv.id, { type: 'message.created', payload: { message } }),

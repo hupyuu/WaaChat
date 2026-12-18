@@ -108,7 +108,7 @@ export interface WidgetConfig {
   launcherStyle?: 'circle' | 'pill';
   /** 批次 A：胶囊按钮文案 */
   launcherText?: string;
-  /** 悬浮图标大小（small = 44px / medium = 54px / large = 64px） */
+  /** 悬浮图标大小（small = 34px / medium = 44px / large = 54px） */
   launcherSize?: 'small' | 'medium' | 'large';
   /** 批次 A：是否开启悬浮引导提示（Eye-catcher） */
   eyeCatcherEnabled?: boolean;
@@ -130,6 +130,12 @@ export interface WidgetConfig {
   faqs?: SiteFaqItem[];
   /** 批次 E：挂件只在某些页面显示 / 只在排除某些页面之后显示 */
   displayRules?: WidgetDisplayRules;
+  /** 知识库问答机器人：新会话默认由机器人接待 */
+  botEnabled?: boolean;
+  /** 机器人显示名（消息里的 sender_name） */
+  botName?: string;
+  /** 机器人答不出来时的兜底回复 */
+  botFallback?: string;
 }
 
 export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
@@ -154,6 +160,9 @@ export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
   quickQuestions: [],
   faqs: [],
   displayRules: DEFAULT_WIDGET_DISPLAY_RULES,
+  botEnabled: true,
+  botName: '智能助手',
+  botFallback: '抱歉，我暂时没有找到相关答案。您可以换个说法，或点击「转人工客服」。',
 };
 
 export interface SiteChannelBinding {
@@ -232,7 +241,19 @@ function parseWidgetConfig(raw: WidgetConfig | string | null): WidgetConfig {
   } else if (raw && typeof raw === 'object') {
     parsed = raw;
   }
-  return { ...DEFAULT_WIDGET_CONFIG, ...parsed, displayRules: normalizeWidgetDisplayRules(parsed.displayRules) };
+  const merged = { ...DEFAULT_WIDGET_CONFIG, ...parsed, displayRules: normalizeWidgetDisplayRules(parsed.displayRules) };
+  return {
+    ...merged,
+    botEnabled: merged.botEnabled !== false,
+    botName:
+      typeof merged.botName === 'string'
+        ? merged.botName.trim().slice(0, 40)
+        : String(DEFAULT_WIDGET_CONFIG.botName ?? ''),
+    botFallback:
+      typeof merged.botFallback === 'string'
+        ? merged.botFallback.trim().slice(0, 500)
+        : String(DEFAULT_WIDGET_CONFIG.botFallback ?? ''),
+  };
 }
 
 function parseExtra(raw: Record<string, string> | string | null): Record<string, string> {

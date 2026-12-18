@@ -250,12 +250,12 @@ export async function getReportOverview(range: ReportRange): Promise<ReportOverv
               COUNT(c.csat_score) AS csat_n,
               AVG(c.csat_score) AS csat_avg
          FROM lc_conversations c
-        WHERE c.created_at >= ? AND c.created_at <= ?${siteFilter(range)}`,
+        WHERE c.created_at >= ? AND c.created_at <= ? AND c.status <> 'bot'${siteFilter(range)}`,
       [range.slaSec, ...convRange],
     ),
     query<{ n: number }>(
       `SELECT COUNT(*) AS n FROM lc_conversations c
-        WHERE c.resolved_at >= ? AND c.resolved_at <= ?${siteFilter(range)}`,
+        WHERE c.resolved_at >= ? AND c.resolved_at <= ? AND c.status <> 'bot'${siteFilter(range)}`,
       convRange,
     ),
     query<{ n: number }>(
@@ -274,7 +274,8 @@ export async function getReportOverview(range: ReportRange): Promise<ReportOverv
          JOIN lc_conversations c ON c.id = m.conversation_id
         WHERE m.created_at >= ? AND m.created_at <= ?
           AND m.is_internal_note = 0
-          AND m.sender_type IN ('visitor','agent')${siteFilter(range)}
+          AND m.sender_type IN ('visitor','agent')
+          AND c.status <> 'bot'${siteFilter(range)}
         GROUP BY m.sender_type`,
       convRange,
     ),
@@ -282,7 +283,8 @@ export async function getReportOverview(range: ReportRange): Promise<ReportOverv
       `SELECT c.csat_score AS s, COUNT(*) AS n
          FROM lc_conversations c
         WHERE c.created_at >= ? AND c.created_at <= ?
-          AND c.csat_score IS NOT NULL${siteFilter(range)}
+          AND c.csat_score IS NOT NULL
+          AND c.status <> 'bot'${siteFilter(range)}
         GROUP BY c.csat_score`,
       convRange,
     ),
@@ -293,7 +295,7 @@ export async function getReportOverview(range: ReportRange): Promise<ReportOverv
               AVG(CASE WHEN c.first_response_at IS NOT NULL THEN ${FRT} END) AS avg_frt,
               AVG(c.csat_score) AS csat_avg
          FROM lc_conversations c
-        WHERE c.created_at >= ? AND c.created_at <= ?${siteFilter(range)}
+        WHERE c.created_at >= ? AND c.created_at <= ? AND c.status <> 'bot'${siteFilter(range)}
         GROUP BY DATE(c.created_at)
         ORDER BY d ASC`,
       convRange,
@@ -304,7 +306,8 @@ export async function getReportOverview(range: ReportRange): Promise<ReportOverv
          JOIN lc_conversations c ON c.id = m.conversation_id
         WHERE m.created_at >= ? AND m.created_at <= ?
           AND m.is_internal_note = 0
-          AND m.sender_type <> 'system'${siteFilter(range)}
+          AND m.sender_type <> 'system'
+          AND c.status <> 'bot'${siteFilter(range)}
         GROUP BY DATE(m.created_at)`,
       convRange,
     ),
@@ -331,7 +334,8 @@ export async function getReportOverview(range: ReportRange): Promise<ReportOverv
         WHERE m.sender_type = 'agent'
           AND m.source = 'desk'
           AND m.is_internal_note = 0
-          AND m.created_at >= ? AND m.created_at <= ?${siteFilter(range)}
+          AND m.created_at >= ? AND m.created_at <= ?
+          AND c.status <> 'bot'${siteFilter(range)}
         GROUP BY m.sender_id`,
       convRange,
     ),
@@ -340,7 +344,8 @@ export async function getReportOverview(range: ReportRange): Promise<ReportOverv
          FROM lc_messages m
          JOIN lc_conversations c ON c.id = m.conversation_id
         WHERE m.created_at >= ? AND m.created_at <= ?
-          AND m.is_internal_note = 0${siteFilter(range)}
+          AND m.is_internal_note = 0
+          AND c.status <> 'bot'${siteFilter(range)}
         GROUP BY m.source
         ORDER BY n DESC`,
       convRange,
@@ -350,7 +355,7 @@ export async function getReportOverview(range: ReportRange): Promise<ReportOverv
          FROM lc_conversation_tags ct
          JOIN lc_tags t ON t.id = ct.tag_id
          JOIN lc_conversations c ON c.id = ct.conversation_id
-        WHERE c.created_at >= ? AND c.created_at <= ?${siteFilter(range)}
+        WHERE c.created_at >= ? AND c.created_at <= ? AND c.status <> 'bot'${siteFilter(range)}
         GROUP BY t.id, t.name, t.color
         ORDER BY n DESC
         LIMIT 20`,
@@ -359,7 +364,7 @@ export async function getReportOverview(range: ReportRange): Promise<ReportOverv
     query<{ h: number; n: number }>(
       `SELECT HOUR(c.created_at) AS h, COUNT(*) AS n
          FROM lc_conversations c
-        WHERE c.created_at >= ? AND c.created_at <= ?${siteFilter(range)}
+        WHERE c.created_at >= ? AND c.created_at <= ? AND c.status <> 'bot'${siteFilter(range)}
         GROUP BY HOUR(c.created_at)`,
       convRange,
     ),
@@ -371,6 +376,7 @@ export async function getReportOverview(range: ReportRange): Promise<ReportOverv
          LEFT JOIN lc_conversations c
                 ON c.site_id = s.id
                AND c.created_at >= ? AND c.created_at <= ?
+               AND c.status <> 'bot'
         ${range.siteId ? 'WHERE s.id = ?' : ''}
         GROUP BY s.id, s.site_key, s.name
         ORDER BY conversations DESC, s.id ASC`,
@@ -594,7 +600,7 @@ export async function listConversationReport(range: ReportRange, limit = 5000): 
        JOIN lc_sites s ON s.id = c.site_id
        JOIN lc_visitors v ON v.id = c.visitor_id
        LEFT JOIN lc_agents a ON a.id = c.assigned_agent_id
-      WHERE c.created_at >= ? AND c.created_at <= ?${siteFilter(range)}
+      WHERE c.created_at >= ? AND c.created_at <= ? AND c.status <> 'bot'${siteFilter(range)}
       ORDER BY c.created_at DESC
       LIMIT ${safeLimit}`,
     [range.fromTs, range.toTs, ...siteParams(range)],

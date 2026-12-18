@@ -21,6 +21,9 @@ export interface SiteWidgetConfig {
   showAgentAvatars?: boolean;
   brandPoweredBy?: boolean;
   displayRules?: { mode: 'all' | 'include' | 'exclude'; patterns: string[] };
+  botEnabled?: boolean;
+  botName?: string;
+  botFallback?: string;
 }
 
 const COLOR_PRESETS = ['#2563eb', '#4f46e5', '#059669', '#0f172a', '#e11d48', '#d97706'];
@@ -87,10 +90,10 @@ export function WidgetAppearanceEditor({
       ? { backgroundColor: cfg.primaryColor }
       : { background: `linear-gradient(135deg, ${cfg.primaryColor} 0%, ${cfg.primaryColor}d9 100%)` };
 
-  // 预览按实际尺寸的 2/3 缩放（44/54/64px → 28/36/44px）
-  const previewLauncherSize = cfg.launcherSize === 'large' ? 44 : cfg.launcherSize === 'small' ? 28 : 36;
-  const previewLauncherIcon = cfg.launcherSize === 'large' ? 19 : cfg.launcherSize === 'small' ? 13 : 16;
-  const previewLauncherFont = cfg.launcherSize === 'large' ? 13 : cfg.launcherSize === 'small' ? 11 : 12;
+  // 预览按实际尺寸的 2/3 缩放（34/44/54px → 23/29/36px）
+  const previewLauncherSize = cfg.launcherSize === 'large' ? 36 : cfg.launcherSize === 'small' ? 23 : 29;
+  const previewLauncherIcon = cfg.launcherSize === 'large' ? 16 : cfg.launcherSize === 'small' ? 11 : 13;
+  const previewLauncherFont = cfg.launcherSize === 'large' ? 12 : cfg.launcherSize === 'small' ? 10 : 11;
 
   return (
     <div
@@ -222,9 +225,9 @@ export function WidgetAppearanceEditor({
                   }
                   data-testid={`wa-launcher-size-${site.siteKey}`}
                 >
-                  <option value="small">{t('小号')} (44px)</option>
-                  <option value="medium">{t('标准')} (54px)</option>
-                  <option value="large">{t('大号')} (64px)</option>
+                  <option value="small">{t('小号')} (34px)</option>
+                  <option value="medium">{t('标准')} (44px)</option>
+                  <option value="large">{t('大号')} (54px)</option>
                 </select>
               </div>
             </div>

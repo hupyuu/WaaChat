@@ -44,10 +44,13 @@ export interface AttachmentItem {
   quickReplies?: string[];
 }
 
+export type MessageSenderType = 'visitor' | 'agent' | 'system' | 'bot';
+export type ConversationStatus = 'queued' | 'active' | 'resolved' | 'offline' | 'bot';
+
 export interface MessageRecord {
   id: number;
   conversationId: number;
-  senderType: 'visitor' | 'agent' | 'system';
+  senderType: MessageSenderType;
   senderId: string;
   senderName: string;
   isInternalNote: boolean;
@@ -93,7 +96,7 @@ export interface ConversationSummary {
   visitorPhone: string;
   visitorEmail: string;
   visitorExternalId: string | null;
-  status: 'queued' | 'active' | 'resolved' | 'offline';
+  status: ConversationStatus;
   assignedAgentId: number | null;
   assignedAgentName: string | null;
   unreadAgentCount: number;
@@ -272,11 +275,13 @@ export async function getOrCreateVisitorConversation(params: {
   visitorId: number;
   ticketPrefix: string;
   forceNew?: boolean;
+  /** 知识库机器人（批次 F）：新会话默认 status='bot'；只有访客开聊入口传 true */
+  botMode?: boolean;
 }): Promise<{ id: number; ticketNo: string; isNew: boolean }> {
   if (!params.forceNew) {
     const existing = await queryOne<{ id: number; ticket_no: string }>(
       `SELECT id, ticket_no FROM lc_conversations
-       WHERE site_id = ? AND visitor_id = ? AND status IN ('queued','active','offline')
+       WHERE site_id = ? AND visitor_id = ? AND status IN ('queued','active','offline','bot')
        ORDER BY id DESC LIMIT 1`,
       [params.siteId, params.visitorId],
     );
@@ -285,8 +290,8 @@ export async function getOrCreateVisitorConversation(params: {
   const ticketNo = generateTicketNo(params.ticketPrefix);
   const res = await execute(
     `INSERT INTO lc_conversations (ticket_no, site_id, visitor_id, status, last_message_preview, queued_at)
-     VALUES (?, ?, ?, 'queued', '', NOW())`,
-    [ticketNo, params.siteId, params.visitorId],
+     VALUES (?, ?, ?, ?, '', NOW())`,
+    [ticketNo, params.siteId, params.visitorId, params.botMode ? 'bot' : 'queued'],
   );
   return { id: res.insertId, ticketNo, isNew: true };
 }
@@ -307,7 +312,7 @@ export async function queryConversations(opts: {
   siteId?: number;
   /** V1.5 · 批次 6：访客档案用——只看这个访客的全部会话 */
   visitorId?: number;
-  status?: 'all' | 'open' | 'queued' | 'active' | 'resolved' | 'offline';
+  status?: 'all' | 'open' | 'queued' | 'active' | 'resolved' | 'offline' | 'bot';
   assignedMode?: 'all' | 'mine' | 'unassigned';
   agentId?: number;
   search?: string;
@@ -368,7 +373,7 @@ export async function queryConversations(opts: {
     visitor_phone: string;
     visitor_email: string;
     visitor_external_id: string | null;
-    status: 'queued' | 'active' | 'resolved' | 'offline';
+    status: ConversationStatus;
     assigned_agent_id: number | null;
     assigned_agent_name: string | null;
     unread_agent_count: number;
@@ -457,7 +462,7 @@ export async function listMessages(conversationId: number, includeInternal = fal
 type MessageRow = {
   id: number;
   conversation_id: number;
-  sender_type: 'visitor' | 'agent' | 'system';
+  sender_type: MessageSenderType;
   sender_id: string;
   sender_name: string;
   is_internal_note: number;
@@ -566,7 +571,7 @@ export async function recallMessageById(messageId: number): Promise<MessageRecor
 
 export async function addMessage(input: {
   conversationId: number;
-  senderType: 'visitor' | 'agent' | 'system';
+  senderType: MessageSenderType;
   senderId?: string;
   senderName: string;
   isInternalNote?: boolean;
@@ -618,7 +623,7 @@ export async function addMessage(input: {
     if (input.senderType === 'visitor') {
       await execute(
         `UPDATE lc_conversations
-         SET unread_agent_count = unread_agent_count + 1,
+         SET unread_agent_count = CASE WHEN status = 'bot' THEN unread_agent_count ELSE unread_agent_count + 1 END,
              last_message_preview = ?,
              last_message_at = NOW(),
              queued_at = CASE WHEN status = 'resolved' THEN NOW() ELSE queued_at END,
@@ -634,7 +639,17 @@ export async function addMessage(input: {
              last_message_preview = ?,
              last_message_at = NOW(),
              first_response_at = COALESCE(first_response_at, NOW()),
-             status = CASE WHEN status IN ('queued','offline') THEN 'active' ELSE status END
+             status = CASE WHEN status IN ('queued','offline','bot') THEN 'active' ELSE status END
+         WHERE id = ?`,
+        [preview, input.conversationId],
+      );
+    } else if (input.senderType === 'bot') {
+      // 机器人回复：只更新预览 / 访客未读，不动人工未读、首响时间与会话状态
+      await execute(
+        `UPDATE lc_conversations
+         SET unread_visitor_count = unread_visitor_count + 1,
+             last_message_preview = ?,
+             last_message_at = NOW()
          WHERE id = ?`,
         [preview, input.conversationId],
       );
@@ -650,11 +665,34 @@ export async function addMessage(input: {
   };
 }
 
+/** 机器人会话转人工：原子地 bot → queued，并让人工未读至少为 1（提醒工作台） */
+export async function handoffBotConversation(conversationId: number): Promise<boolean> {
+  const res = await execute(
+    `UPDATE lc_conversations
+        SET status = 'queued', queued_at = NOW(), assigned_agent_id = NULL, assigned_at = NULL,
+            unread_agent_count = GREATEST(unread_agent_count, 1)
+      WHERE id = ? AND status = 'bot'`,
+    [conversationId],
+  );
+  return res.affectedRows > 0;
+}
+
+/** 最近一条访客消息（转人工通知 / 离线工单内容用） */
+export async function getLastVisitorMessage(conversationId: number): Promise<MessageRecord | null> {
+  const row = await queryOne<MessageRow>(
+    `SELECT * FROM lc_messages
+      WHERE conversation_id = ? AND sender_type = 'visitor' AND is_internal_note = 0
+      ORDER BY id DESC LIMIT 1`,
+    [conversationId],
+  );
+  return row ? mapMessageRow(row) : null;
+}
+
 export async function claimConversation(conversationId: number, agentId: number): Promise<void> {
   await execute(
     `UPDATE lc_conversations
      SET assigned_agent_id = ?, assigned_at = NOW(),
-         status = CASE WHEN status = 'queued' THEN 'active' ELSE status END
+         status = CASE WHEN status IN ('queued','bot') THEN 'active' ELSE status END
      WHERE id = ?`,
     [agentId, conversationId],
   );
@@ -670,7 +708,7 @@ export async function markVisitorRead(conversationId: number): Promise<void> {
 
 export async function setConversationStatus(
   conversationId: number,
-  status: 'queued' | 'active' | 'resolved' | 'offline',
+  status: ConversationStatus,
 ): Promise<void> {
   await execute(
     `UPDATE lc_conversations

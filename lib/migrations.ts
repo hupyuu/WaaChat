@@ -32,6 +32,16 @@ export interface IndexMigration {
   ddl: string;
 }
 
+/**
+ * 直接执行的 DDL 迁移（ENUM 扩容这类没法用「加列 / 加索引」表达的改动）。
+ * 只执行一次并记入 lc_schema_migrations；语句本身也要幂等（重复执行不报错）。
+ */
+export interface SqlMigration {
+  name: string;
+  table: string;
+  sql: string;
+}
+
 export const COLUMN_MIGRATIONS: ColumnMigration[] = [
   {
     name: '20261211_conv_invited_by_agent',
@@ -116,6 +126,19 @@ export const INDEX_MIGRATIONS: IndexMigration[] = [
   },
 ];
 
+export const SQL_MIGRATIONS: SqlMigration[] = [
+  {
+    name: '20261218_conv_status_bot',
+    table: 'lc_conversations',
+    sql: "ALTER TABLE `lc_conversations` MODIFY COLUMN `status` ENUM('queued','active','resolved','offline','bot') NOT NULL DEFAULT 'queued'",
+  },
+  {
+    name: '20261218_msg_sender_bot',
+    table: 'lc_messages',
+    sql: "ALTER TABLE `lc_messages` MODIFY COLUMN `sender_type` ENUM('visitor','agent','system','bot') NOT NULL",
+  },
+];
+
 async function tableExists(pool: Pool, table: string): Promise<boolean> {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS c FROM information_schema.TABLES
@@ -177,6 +200,18 @@ export async function runMigrations(pool: Pool): Promise<void> {
       await pool.query(`ALTER TABLE \`${m.table}\` ${m.ddl}`);
       console.log(`[waachat] migration applied: ${m.name}`);
     }
+    await pool.query('INSERT IGNORE INTO lc_schema_migrations (name) VALUES (?)', [m.name]);
+  }
+
+  for (const m of SQL_MIGRATIONS) {
+    if (applied.has(m.name)) continue;
+    if (!(await tableExists(pool, m.table))) {
+      console.warn(`[waachat] migration skipped (table ${m.table} missing): ${m.name}`);
+      continue;
+    }
+    // 语句本身必须幂等：重复跑一次不报错（MODIFY COLUMN 重构 ENUM 可以重复执行）
+    await pool.query(m.sql);
+    console.log(`[waachat] migration applied: ${m.name}`);
     await pool.query('INSERT IGNORE INTO lc_schema_migrations (name) VALUES (?)', [m.name]);
   }
 }

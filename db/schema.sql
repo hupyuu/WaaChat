@@ -87,7 +87,7 @@ CREATE TABLE IF NOT EXISTS lc_conversations (
   ticket_no VARCHAR(40) NOT NULL UNIQUE,
   site_id BIGINT UNSIGNED NOT NULL,
   visitor_id BIGINT UNSIGNED NOT NULL,
-  status ENUM('queued','active','resolved','offline') NOT NULL DEFAULT 'queued',
+  status ENUM('queued','active','resolved','offline','bot') NOT NULL DEFAULT 'queued',
   assigned_agent_id BIGINT UNSIGNED NULL,
   assigned_at DATETIME NULL,
   unread_agent_count INT UNSIGNED NOT NULL DEFAULT 0,
@@ -136,7 +136,7 @@ CREATE TABLE IF NOT EXISTS lc_conversation_participants (
 CREATE TABLE IF NOT EXISTS lc_messages (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   conversation_id BIGINT UNSIGNED NOT NULL,
-  sender_type ENUM('visitor','agent','system') NOT NULL,
+  sender_type ENUM('visitor','agent','system','bot') NOT NULL,
   sender_id VARCHAR(64) NOT NULL DEFAULT '',
   sender_name VARCHAR(80) NOT NULL DEFAULT '',
   is_internal_note TINYINT(1) NOT NULL DEFAULT 0,
@@ -321,4 +321,19 @@ CREATE TABLE IF NOT EXISTS lc_sales_goals (
   KEY idx_sg_visitor (visitor_id, id),
   CONSTRAINT fk_sg_site FOREIGN KEY (site_id) REFERENCES lc_sites(id) ON DELETE CASCADE,
   CONSTRAINT fk_sg_visitor FOREIGN KEY (visitor_id) REFERENCES lc_visitors(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lc_kb_entries (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  site_id BIGINT UNSIGNED NOT NULL,
+  question VARCHAR(255) NOT NULL,
+  answer TEXT NOT NULL,
+  keywords VARCHAR(500) NOT NULL DEFAULT '',
+  category VARCHAR(40) NOT NULL DEFAULT '通用',
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  sort_order INT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_kb_site (site_id, is_active, sort_order, id),
+  CONSTRAINT fk_kb_site FOREIGN KEY (site_id) REFERENCES lc_sites(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

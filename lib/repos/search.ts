@@ -48,7 +48,7 @@ export type SearchAssigned = 'all' | 'mine' | 'unassigned';
 
 export interface SearchMatch {
   messageId: number;
-  senderType: 'visitor' | 'agent' | 'system';
+  senderType: 'visitor' | 'agent' | 'system' | 'bot';
   senderName: string;
   isInternalNote: boolean;
   snippet: string;
@@ -61,7 +61,7 @@ export interface SearchResult {
   siteId: number;
   siteName: string;
   siteColor: string;
-  status: 'queued' | 'active' | 'resolved' | 'offline';
+  status: 'queued' | 'active' | 'resolved' | 'offline' | 'bot';
   visitorId: number;
   visitorName: string;
   visitorEmail: string;
@@ -173,7 +173,7 @@ function buildFilters(input: SearchInput, params: (string | number)[]): string {
 interface MessageHitRow {
   id: number;
   conversation_id: number;
-  sender_type: 'visitor' | 'agent' | 'system';
+  sender_type: 'visitor' | 'agent' | 'system' | 'bot';
   sender_name: string;
   is_internal_note: number;
   content: string;
@@ -184,7 +184,7 @@ interface ConvMetaRow {
   id: number;
   ticket_no: string;
   site_id: number;
-  status: 'queued' | 'active' | 'resolved' | 'offline';
+  status: 'queued' | 'active' | 'resolved' | 'offline' | 'bot';
   created_at: string;
   last_message_at: string;
   last_message_preview: string;

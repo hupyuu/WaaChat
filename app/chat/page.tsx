@@ -7,7 +7,7 @@ import { useI18n } from '@/components/i18n-provider';
 import { EmojiPicker } from '@/components/emoji-picker';
 import { BrandLogo } from '@/components/brand-logo';
 import { AgentAvatar } from '@/components/agent-avatar';
-import { IconChevronRight, IconClose, IconHelpCircle, IconPaperclip, IconSend, IconSmile } from '@/components/icons';
+import { IconChevronRight, IconClose, IconHelpCircle, IconPaperclip, IconSend, IconSmile, IconSparkles } from '@/components/icons';
 import { ProductCardView, QuickRepliesView, type RichProductCard } from '@/components/rich-message-card';
 
 interface Attachment {
@@ -21,7 +21,7 @@ interface Attachment {
 
 interface ChatMessage {
   id: number;
-  senderType: 'visitor' | 'agent' | 'system';
+  senderType: 'visitor' | 'agent' | 'system' | 'bot';
   /** V1.5 · 批次 5：用于判断「这条是不是我发的」（撤回权限） */
   senderId?: string;
   senderName: string;
@@ -60,6 +60,10 @@ interface SessionData {
       welcomeMessage: string;
       /** V1.5 · 批次 7：非营业时间横幅文案 */
       offlineMessage?: string;
+      /** 批次 F：知识库问答机器人 */
+      botEnabled?: boolean;
+      botName?: string;
+      botFallback?: string;
       headerStyle?: 'gradient' | 'solid';
       showAgentAvatars?: boolean;
       brandPoweredBy?: boolean;
@@ -136,6 +140,7 @@ function ChatInner() {
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
+  const [handoffLoading, setHandoffLoading] = useState(false);
   const [csatScore, setCsatScore] = useState(5);
   const [csatComment, setCsatComment] = useState('');
   const [csatDone, setCsatDone] = useState(false);
@@ -440,6 +445,12 @@ function ChatInner() {
         ok: boolean;
         data?: {
           message: ChatMessage;
+          /** 批次 F：机器人回复 */
+          botMessage?: ChatMessage | null;
+          /** 批次 F：机器人会话转人工 */
+          handoff?: boolean;
+          handoffMessage?: ChatMessage | null;
+          conversation?: SessionData['conversation'];
           queue?: QueueInfo | null;
           /** V1.5 · 批次 7：离线留言被捕获成工单 */
           offline?: boolean;
@@ -448,18 +459,67 @@ function ChatInner() {
         error?: string;
       };
       if (!json.ok) throw new Error(json.error ? tApi(json.error) : t('发送失败'));
-      if (json.data && 'queue' in json.data) setQueue(json.data.queue ?? null);
-      if (json.data?.ticket?.ticketNo) setOfflineTicketNo(json.data.ticket.ticketNo);
-      if (json.data?.message) {
-        setMessages((prev) => (prev.some((x) => x.id === json.data!.message.id) ? prev : [...prev, json.data!.message]));
-        scrollToBottom();
+      const d = json.data;
+      if (d && 'queue' in d) setQueue(d.queue ?? null);
+      if (d?.ticket?.ticketNo) setOfflineTicketNo(d.ticket.ticketNo);
+      if (d?.conversation) {
+        setSession((prev) => (prev ? { ...prev, conversation: d.conversation! } : prev));
       }
+      if (d?.message) {
+        setMessages((prev) => (prev.some((x) => x.id === d.message.id) ? prev : [...prev, d.message]));
+      }
+      // 机器人回复 / 转人工系统提示（SSE 也会发一遍，按 id 去重）
+      for (const extra of [d?.botMessage, d?.handoffMessage]) {
+        if (!extra) continue;
+        setMessages((prev) => (prev.some((x) => x.id === extra.id) ? prev : [...prev, extra]));
+      }
+      if (d?.botMessage || d?.handoffMessage || d?.handoff) scrollToBottom();
       setText('');
       reportTyping('');
     } catch (e) {
       setError(e instanceof Error ? e.message : t('发送失败'));
     } finally {
       setSending(false);
+    }
+  };
+
+  /** 批次 F：机器人会话 → 点「转人工客服」 */
+  const handoffToHuman = async () => {
+    if (!session || handoffLoading) return;
+    setHandoffLoading(true);
+    setError('');
+    try {
+      const res = await fetch(`/api/chat/conversations/${session.conversation.id}/handoff`, {
+        method: 'POST',
+        headers: { 'X-Visitor-Token': session.visitor.visitorToken },
+      });
+      const json = (await res.json()) as {
+        ok: boolean;
+        data?: {
+          handoff?: boolean;
+          conversation?: SessionData['conversation'];
+          message?: ChatMessage | null;
+          queue?: QueueInfo | null;
+          offline?: boolean;
+          ticket?: { ticketNo: string } | null;
+        };
+        error?: string;
+      };
+      if (!json.ok) throw new Error(json.error ? tApi(json.error) : t('转接失败'));
+      const d = json.data;
+      if (d?.conversation) {
+        setSession((prev) => (prev ? { ...prev, conversation: d.conversation! } : prev));
+      }
+      if (d && 'queue' in d) setQueue(d.queue ?? null);
+      if (d?.ticket?.ticketNo) setOfflineTicketNo(d.ticket.ticketNo);
+      if (d?.message) {
+        setMessages((prev) => (prev.some((x) => x.id === d.message!.id) ? prev : [...prev, d.message!]));
+        scrollToBottom();
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t('转接失败'));
+    } finally {
+      setHandoffLoading(false);
     }
   };
 
@@ -1000,7 +1060,13 @@ function ChatInner() {
               <div className={`flex flex-col min-w-0 max-w-[82%] ${isVisitor ? 'items-end' : 'items-start'}`}>
               <div className="text-[11px] text-slate-400 mb-1 px-1 flex items-center gap-1">
                 <span>
-                  {isVisitor ? t('我') : m.senderName} · {m.createdAt.slice(11, 16)}
+                  {isVisitor ? t('我') : m.senderName}
+                  {m.senderType === 'bot' && (
+                    <span className="ml-1 px-1 py-[1px] rounded bg-blue-50 text-blue-600 text-[10px] align-middle">
+                      {t('机器人')}
+                    </span>
+                  )}{' '}
+                  · {m.createdAt.slice(11, 16)}
                 </span>
                 {m.editedAt && <span className="text-slate-400">{t('（已编辑）')}</span>}
                 {canRecall && (
@@ -1067,6 +1133,28 @@ function ChatInner() {
             <span className="waa-typing-dot" />
           </span>
           <span>{t('{names} 正在输入…', { names: typingNames.join(locale === 'en' ? ', ' : '、') })}</span>
+        </div>
+      )}
+
+      {!showPreChat && session?.conversation.status === 'bot' && (
+        <div
+          className="px-3 py-2 border-t border-slate-200/80 bg-blue-50/60 flex items-center justify-between gap-2 shrink-0"
+          data-testid="bot-mode-bar"
+        >
+          <span className="text-[11px] text-slate-600 truncate flex items-center gap-1.5">
+            <IconSparkles size={13} className="text-blue-600 shrink-0" />
+            {t('{name} 正在为您解答', { name: session.site.widgetConfig.botName || '智能助手' })}
+          </span>
+          <button
+            type="button"
+            onClick={() => void handoffToHuman()}
+            disabled={handoffLoading}
+            className="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-medium text-white disabled:opacity-50 transition-opacity"
+            style={{ backgroundColor: primary }}
+            data-testid="handoff-to-human"
+          >
+            {handoffLoading ? t('转接中…') : t('转人工客服')}
+          </button>
         </div>
       )}
 

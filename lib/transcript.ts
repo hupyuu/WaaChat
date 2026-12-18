@@ -37,6 +37,7 @@ const SENDER_LABEL: Record<MessageRecord['senderType'], string> = {
   visitor: '访客',
   agent: '客服',
   system: '系统',
+  bot: '机器人',
 };
 
 const CSAT_TEXT: Record<number, string> = {
@@ -215,6 +216,7 @@ export function renderTranscriptHtml(input: TranscriptInput): string {
   .msg{border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px;margin-bottom:10px;background:#fff}
   .msg.visitor{background:#f8fafc}
   .msg.agent{background:#eff6ff;border-color:#bfdbfe}
+  .msg.bot{background:#f5f3ff;border-color:#ddd6fe}
   .msg.system{background:#f9fafb;color:#6b7280;text-align:center;font-size:12px}
   .msg.note{background:#fffbeb;border-color:#fde68a}
   .meta{font-size:12px;color:#6b7280;margin-bottom:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}

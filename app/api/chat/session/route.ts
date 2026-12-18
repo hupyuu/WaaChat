@@ -10,6 +10,7 @@ import { getSiteByKey } from '@/lib/repos/sites';
 import { listAgents } from '@/lib/repos/agents';
 import { getQueueInfo } from '@/lib/repos/routing';
 import { describeBusinessHours, getBusinessState } from '@/lib/business-hours';
+import { transferBotToHuman } from '@/lib/bot';
 
 export async function OPTIONS(req: Request) {
   return new Response(null, { status: 204, headers: corsHeaders(req.headers.get('origin')) });
@@ -76,7 +77,22 @@ export async function POST(req: Request) {
       visitorId: visitor.id,
       ticketPrefix: site.widgetConfig.ticketPrefix,
       forceNew: body.forceNew,
+      // 默认由知识库机器人先接待（后台可按站点关闭）
+      botMode: site.widgetConfig.botEnabled !== false,
     });
+    // 后台关掉机器人后，已经处于机器人模式的会话在访客下次进入时自动转人工
+    if (!convRef.isNew && site.widgetConfig.botEnabled === false) {
+      const existingConv = await getConversationById(convRef.id);
+      if (existingConv?.status === 'bot') {
+        await transferBotToHuman({
+          conversationId: existingConv.id,
+          siteId: site.id,
+          visitorId: visitor.id,
+          visitorName: visitor.name || '访客',
+          visitorContact: visitor.phone || visitor.email || '',
+        });
+      }
+    }
     const [conversation, messages, allAgents] = await Promise.all([
       getConversationById(convRef.id),
       listMessages(convRef.id, false),
