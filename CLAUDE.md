@@ -3,7 +3,7 @@
 > 本文件是**给 AI 助手的工作备忘录**：只记录「踩过坑才知道」的约定和当前真实状态。
 > 改代码前先读一遍；本文件没写的，说明还不重要。
 >
-> 最后更新：2026-12-16 · 对应版本：**V1.0 + V1.5 批次 1–7 + V1.6 + V1.7 + V1.8 全部已交付并部署**
+> 最后更新：2026-12-18 · 对应版本：**V1.0 + V1.5 批次 1–7 + V1.6 + V1.7 + V1.8 全部已交付并部署**
 > （V1.6 = 安装向导 / LOGO / 客服头像 / Context 图片 / 中英双语 / 子路径迁移到 /waachat；
 >  V1.7 = 客服头像预设（默认 = 本站 LOGO + 备用 + 自定义上传）/ nginx 前缀根重定向修复；
 >  V1.8 = 预设头像升级为 15 个角色（分男女 / 装扮 / 发型，中英双语名））
@@ -552,6 +552,13 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
   SPA 路由重算复用已包的 `history.pushState/replaceState` + `popstate`；已打开的聊天窗口随根节点一起隐藏、
   iframe 不销毁。宿主可用 `window.WaaChat.hide()/show()/auto()/setVisible()` 覆盖站点规则（`auto()` 恢复按规则）。
   ⚠️ 规则**只控制悬浮入口**；要「完全不加载 / 不上报 presence」的页面，必须接入站自己不注入 `widget.js`。
+- **挂件悬浮图标**：`widgetConfig.launcherSize = 'small' | 'medium' | 'large'`（44 / 54 / 64px，默认 medium）；
+  后台在「挂件外观」里选（`wa-launcher-size-<siteKey>`），预览按 2/3 缩放（`wa-preview-launcher-<siteKey>`）。
+  `widget.js` 在聊天窗口打开时**隐藏悬浮按钮**（`applyLauncherStyle` 里 `display:none`），并在根节点写
+  `data-open="1"`（关闭时移除）—— 宿主自加的角标（如 waayun 的「×」）要跟着隐藏就靠它；聊天的关闭走聊天窗头部按钮。
+  未读红点有 `id="waachat-widget-badge"`（waayun 把「×」挪到右上角后，用 CSS 把红点改到左上角）。
+- 消息行头像用 `items-start`，与「昵称 · 时间」行顶部对齐（`/chat` 与 `/desk` 都是）；别改回 `items-end`
+  （会贴到气泡底部，看起来和昵称不在同一行）。
 
 ---
 

@@ -3094,7 +3094,8 @@ function DeskInner() {
                   return (
                     <div
                       key={m.id}
-                      className={`group flex items-end gap-2 ${isAgent ? 'flex-row-reverse' : ''}`}
+                      // 头像与「昵称 · 时间」同一行（顶部对齐），不再贴到气泡底部
+                      className={`group flex items-start gap-2 ${isAgent ? 'flex-row-reverse' : ''}`}
                     >
                       {isAgent && (
                         <AgentAvatar

@@ -14,6 +14,7 @@ export interface SiteWidgetConfig {
   ticketPrefix: string;
   launcherStyle?: 'circle' | 'pill';
   launcherText?: string;
+  launcherSize?: 'small' | 'medium' | 'large';
   eyeCatcherEnabled?: boolean;
   eyeCatcherText?: string;
   headerStyle?: 'gradient' | 'solid';
@@ -46,6 +47,7 @@ export function WidgetAppearanceEditor({
     ...site.widgetConfig,
     launcherStyle: site.widgetConfig.launcherStyle || 'circle',
     launcherText: site.widgetConfig.launcherText || '在线咨询',
+    launcherSize: site.widgetConfig.launcherSize || 'medium',
     eyeCatcherEnabled: Boolean(site.widgetConfig.eyeCatcherEnabled),
     eyeCatcherText: site.widgetConfig.eyeCatcherText || '有任何商品或订单问题？随时问我 👋',
     headerStyle: site.widgetConfig.headerStyle || 'gradient',
@@ -84,6 +86,11 @@ export function WidgetAppearanceEditor({
     cfg.headerStyle === 'solid'
       ? { backgroundColor: cfg.primaryColor }
       : { background: `linear-gradient(135deg, ${cfg.primaryColor} 0%, ${cfg.primaryColor}d9 100%)` };
+
+  // 预览按实际尺寸的 2/3 缩放（44/54/64px → 28/36/44px）
+  const previewLauncherSize = cfg.launcherSize === 'large' ? 44 : cfg.launcherSize === 'small' ? 28 : 36;
+  const previewLauncherIcon = cfg.launcherSize === 'large' ? 19 : cfg.launcherSize === 'small' ? 13 : 16;
+  const previewLauncherFont = cfg.launcherSize === 'large' ? 13 : cfg.launcherSize === 'small' ? 11 : 12;
 
   return (
     <div
@@ -200,6 +207,24 @@ export function WidgetAppearanceEditor({
                 >
                   <option value="gradient">{t('品牌渐变')}</option>
                   <option value="solid">{t('简洁纯色')}</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-1">{t('悬浮图标大小')}</label>
+                <select
+                  className="w-full border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
+                  value={cfg.launcherSize}
+                  onChange={(e) =>
+                    setCfg((p) => ({ ...p, launcherSize: e.target.value as 'small' | 'medium' | 'large' }))
+                  }
+                  data-testid={`wa-launcher-size-${site.siteKey}`}
+                >
+                  <option value="small">{t('小号')} (44px)</option>
+                  <option value="medium">{t('标准')} (54px)</option>
+                  <option value="large">{t('大号')} (64px)</option>
                 </select>
               </div>
             </div>
@@ -349,16 +374,19 @@ export function WidgetAppearanceEditor({
               )}
               <div
                 className="inline-flex items-center justify-center gap-1.5 text-white shadow-md rounded-full"
+                data-testid={`wa-preview-launcher-${site.siteKey}`}
                 style={{
                   background: `linear-gradient(135deg, ${cfg.primaryColor} 0%, ${cfg.primaryColor}dd 100%)`,
-                  height: 36,
+                  height: previewLauncherSize,
                   padding: cfg.launcherStyle === 'pill' ? '0 14px' : '0',
-                  width: cfg.launcherStyle === 'pill' ? 'auto' : 36,
+                  width: cfg.launcherStyle === 'pill' ? 'auto' : previewLauncherSize,
                 }}
               >
-                <IconChat size={16} />
+                <IconChat size={previewLauncherIcon} />
                 {cfg.launcherStyle === 'pill' && (
-                  <span className="text-xs font-semibold">{cfg.launcherText || t('在线咨询')}</span>
+                  <span className="text-xs font-semibold" style={{ fontSize: previewLauncherFont }}>
+                    {cfg.launcherText || t('在线咨询')}
+                  </span>
                 )}
               </div>
             </div>

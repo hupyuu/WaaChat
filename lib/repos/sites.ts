@@ -108,6 +108,8 @@ export interface WidgetConfig {
   launcherStyle?: 'circle' | 'pill';
   /** 批次 A：胶囊按钮文案 */
   launcherText?: string;
+  /** 悬浮图标大小（small = 44px / medium = 54px / large = 64px） */
+  launcherSize?: 'small' | 'medium' | 'large';
   /** 批次 A：是否开启悬浮引导提示（Eye-catcher） */
   eyeCatcherEnabled?: boolean;
   /** 批次 A：Eye-catcher 引导文案 */
@@ -141,6 +143,7 @@ export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
   ticketPrefix: 'WC',
   launcherStyle: 'circle',
   launcherText: '在线咨询',
+  launcherSize: 'medium',
   eyeCatcherEnabled: false,
   eyeCatcherText: '有任何商品或订单问题？随时问我 👋',
   headerStyle: 'gradient',

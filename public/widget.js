@@ -18,6 +18,8 @@
   var unread = 0;
   var launcherStyle = 'circle';
   var launcherText = '在线咨询';
+  // 悬浮图标大小：small / medium（默认）/ large（后台「挂件外观」可配）
+  var launcherSize = 'medium';
   var eyeCatcherEnabled = false;
   var eyeCatcherText = '';
   var eyeDismissedKey = 'waachat_eye_dismissed_' + siteKey;
@@ -563,6 +565,7 @@
   btnLabel.style.cssText = 'display:none;font-size:14px;font-weight:600;margin-left:8px;white-space:nowrap;';
 
   var badge = document.createElement('span');
+  badge.id = 'waachat-widget-badge';
   badge.style.cssText =
     'display:none;position:absolute;top:-4px;right:-4px;min-width:20px;height:20px;padding:0 5px;' +
     'border-radius:9999px;background:#ef4444;color:#fff;font-size:11px;font-weight:700;line-height:20px;text-align:center;' +
@@ -572,11 +575,21 @@
   btn.appendChild(btnLabel);
   btn.appendChild(badge);
 
+  // 悬浮图标尺寸表（后台「挂件外观 → 悬浮图标大小」）
+  var LAUNCHER_SIZE_PX = { small: 44, medium: 54, large: 64 };
+  var LAUNCHER_ICON_PX = { small: 20, medium: 24, large: 28 };
+  var LAUNCHER_FONT_PX = { small: 13, medium: 14, large: 15 };
+
   function applyLauncherStyle() {
     var isPill = launcherStyle === 'pill' && !open;
+    var sizePx = LAUNCHER_SIZE_PX[launcherSize] || LAUNCHER_SIZE_PX.medium;
+    var iconPx = LAUNCHER_ICON_PX[launcherSize] || LAUNCHER_ICON_PX.medium;
+    var fontPx = LAUNCHER_FONT_PX[launcherSize] || LAUNCHER_FONT_PX.medium;
     btn.style.cssText =
-      'position:relative;height:54px;' +
-      (isPill ? 'padding:0 20px 0 16px;' : 'width:54px;padding:0;') +
+      'position:relative;height:' +
+      sizePx +
+      'px;' +
+      (isPill ? 'padding:0 20px 0 16px;' : 'width:' + sizePx + 'px;padding:0;') +
       'border-radius:9999px;border:none;cursor:pointer;' +
       'background:linear-gradient(135deg,' +
       color +
@@ -584,9 +597,18 @@
       color +
       'dd 100%);color:#fff;' +
       'box-shadow:0 10px 26px -4px rgba(15,23,42,.32),0 4px 12px rgba(15,23,42,.12);' +
-      'display:inline-flex;align-items:center;justify-content:center;' +
+      // ⚠️ 打开聊天窗口后隐藏悬浮图标（聊天窗头部自带关闭按钮）
+      'display:' +
+      (open ? 'none' : 'inline-flex') +
+      ';align-items:center;justify-content:center;' +
       'transition:transform .16s ease,box-shadow .16s ease,padding .16s ease;';
     btnIcon.innerHTML = open ? CLOSE_SVG : CHAT_SVG;
+    var svg = btnIcon.querySelector('svg');
+    if (svg) {
+      svg.setAttribute('width', String(iconPx));
+      svg.setAttribute('height', String(iconPx));
+    }
+    btnLabel.style.fontSize = fontPx + 'px';
     if (isPill && launcherText) {
       btnLabel.textContent = launcherText;
       btnLabel.style.display = 'inline';
@@ -620,6 +642,9 @@
   function setOpen(next) {
     if (next && !isDisplayVisible()) return; // 规则不显示/宿主强制隐藏时，不允许弹出（也不提前建会话）
     open = next;
+    // 供宿主 CSS 判断（如 waayun 的「关闭悬浮窗 ×」在聊天打开时一起隐藏）
+    if (open) root.dataset.open = '1';
+    else delete root.dataset.open;
     applyLauncherStyle();
     if (open) {
       ensureIframe();
@@ -685,6 +710,9 @@
           root.style.alignItems = pos === 'right' ? 'flex-end' : 'flex-start';
         }
         if (wc.launcherStyle === 'pill' || wc.launcherStyle === 'circle') launcherStyle = wc.launcherStyle;
+        if (wc.launcherSize === 'small' || wc.launcherSize === 'medium' || wc.launcherSize === 'large') {
+          launcherSize = wc.launcherSize;
+        }
         if (typeof wc.launcherText === 'string' && wc.launcherText.trim()) launcherText = wc.launcherText.trim();
         eyeCatcherEnabled = !!wc.eyeCatcherEnabled;
         eyeCatcherText = typeof wc.eyeCatcherText === 'string' ? wc.eyeCatcherText.trim() : '';
