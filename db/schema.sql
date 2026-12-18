@@ -337,3 +337,17 @@ CREATE TABLE IF NOT EXISTS lc_kb_entries (
   KEY idx_kb_site (site_id, is_active, sort_order, id),
   CONSTRAINT fk_kb_site FOREIGN KEY (site_id) REFERENCES lc_sites(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lc_site_ai_configs (
+  site_id BIGINT UNSIGNED NOT NULL,
+  enabled TINYINT(1) NOT NULL DEFAULT 0,
+  base_url VARCHAR(512) NOT NULL DEFAULT '',
+  model VARCHAR(128) NOT NULL DEFAULT '',
+  api_key_enc TEXT NULL,
+  system_prompt TEXT NULL,
+  timeout_sec INT UNSIGNED NOT NULL DEFAULT 20,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (site_id),
+  CONSTRAINT fk_ai_site FOREIGN KEY (site_id) REFERENCES lc_sites(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useI18n } from '@/components/i18n-provider';
 import { IconSparkles } from '@/components/icons';
 import type { SiteWidgetConfig } from '@/components/widget-appearance-editor';
+import { AdminAiConfigCard } from '@/components/admin-ai-config-card';
 
 interface KbSite {
   id: number;
@@ -279,6 +280,8 @@ export function AdminKbTab({
           {botSaving ? t('保存中…') : t('保存机器人设置')}
         </button>
       </div>
+
+      {selected && <AdminAiConfigCard siteId={selected.id} notify={notify} />}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5">

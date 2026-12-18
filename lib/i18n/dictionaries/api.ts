@@ -247,4 +247,23 @@ export const apiEn: Dictionary = {
   'gateway HTTP {res.status}': 'Gateway HTTP {res.status}',
   'gateway 未返回 endpoint/ticket': 'The gateway did not return an endpoint/ticket',
   'Invalid encrypted secret format': 'Invalid encrypted secret format',
+
+  // ── AI 模型（批次 G）────────────────────────────────────────
+  '无效的站点 ID': 'Invalid site ID',
+  '请填写 API Key': 'Please enter an API Key',
+  '启用 AI 回答前请填写 API Key': 'Please enter an API Key before enabling AI answers',
+  'AI 接口地址不能超过 512 字符': 'The AI API URL cannot exceed 512 characters',
+  'AI 接口地址格式不正确（需以 http:// 或 https:// 开头）':
+    'Invalid AI API URL (must start with http:// or https://)',
+  '模型名称不能超过 128 字符': 'The model name cannot exceed 128 characters',
+  '超时时间须为 3–60 秒': 'Timeout must be between 3 and 60 seconds',
+  '系统提示词不能超过 4000 字': 'The system prompt cannot exceed 4000 characters',
+  'API Key 不能超过 512 字符': 'The API Key cannot exceed 512 characters',
+  'AI 接口请求超时': 'AI API request timed out',
+  'AI 接口请求失败': 'AI API request failed',
+  'AI 接口请求失败：{message}': 'AI API request failed: {message}',
+  'AI 接口返回 HTTP {status}：{detail}': 'AI API returned HTTP {status}: {detail}',
+  'AI 接口返回 HTTP {status}': 'AI API returned HTTP {status}',
+  'AI 接口返回格式不正确': 'Invalid response format from the AI API',
+  'AI 接口返回内容为空': 'The AI API returned an empty response',
 };

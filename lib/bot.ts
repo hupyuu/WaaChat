@@ -14,6 +14,8 @@ import {
   type MessageRecord,
 } from './repos/conversations';
 import { listKbEntries } from './repos/kb';
+import { getSiteAiConfigRuntime } from './repos/ai-config';
+import { generateAiReply } from './ai';
 import { getQueueInfo, triggerRoutingSweep, type QueueInfo } from './repos/routing';
 import { getSiteById, type SiteRecord } from './repos/sites';
 import type { TicketRecord } from './repos/tickets';
@@ -60,6 +62,20 @@ async function addBotMessage(
  */
 export async function produceBotReply(site: SiteRecord, conversationId: number, text: string): Promise<MessageRecord> {
   const entries = await listKbEntries(site.id, { activeOnly: true });
+
+  // 批次 G：站点启用 AI 模型时优先由 AI 生成回答（知识库作为参考资料）
+  const aiConfig = await getSiteAiConfigRuntime(site.id);
+  if (aiConfig.enabled) {
+    try {
+      const ai = await generateAiReply({ site, conversationId, text, config: aiConfig, entries });
+      if (ai.kind === 'answer' && ai.text) return addBotMessage(site, conversationId, ai.text);
+      // 模型明确表示答不了（[[TRANSFER]]）→ 继续走下方知识库匹配 / 兜底 + 转人工链接
+    } catch (err) {
+      // AI 调用失败 / 超时 / 未配置好：静默回退到知识库关键词匹配
+      console.error('[waachat] AI reply failed:', err instanceof Error ? err.message : err);
+    }
+  }
+
   const matched = matchKb(entries, text);
   if (matched) return addBotMessage(site, conversationId, matched.entry.answer);
   // 答不出来时，在回复里带一个「转人工客服」动作按钮（不要提前一直显示转人工按钮）

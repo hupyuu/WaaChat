@@ -160,7 +160,7 @@ WaaChat 必须能被**独立部署 / 独立迁移 / 开源**。因此：
 │       ├── uploads/             # 上传 + [...segments] 读取
 │       └── health/
 ├── components/emoji-picker.tsx
-├── db/schema.sql                # 20 张表，幂等，无 `--` 注释
+├── db/schema.sql                # 21 张表，幂等，无 `--` 注释
 ├── lib/
 │   ├── auth.ts http.ts db.ts redis.ts crypto.ts realtime.ts migrations.ts
 │   ├── base-path.ts             # BASE_PATH / withBase
@@ -234,11 +234,11 @@ Docker 网关 `172.18.0.1`。
 
 ## 5. 数据库
 
-**20 张表**在 `db/schema.sql`（前缀 `lc_`）+ 迁移登记表 `lc_schema_migrations`（由 `lib/migrations.ts` 建）：
+**21 张表**在 `db/schema.sql`（前缀 `lc_`）+ 迁移登记表 `lc_schema_migrations`（由 `lib/migrations.ts` 建）：
 `lc_agents` `lc_sites` `lc_agent_sites`（当前未使用） `lc_channels` `lc_site_channels` `lc_visitors`
 `lc_conversations` `lc_conversation_bindings` `lc_conversation_participants` `lc_messages` `lc_tags`
 `lc_conversation_tags` `lc_canned_responses` `lc_visitor_sessions` `lc_visitor_pageviews` `lc_triggers`
-`lc_trigger_fires` `lc_tickets` `lc_ticket_notes` `lc_kb_entries` `lc_schema_migrations`。
+`lc_trigger_fires` `lc_tickets` `lc_ticket_notes` `lc_kb_entries` `lc_site_ai_configs` `lc_schema_migrations`。
 
 **访问层** `lib/db.ts`：`getPool()`（`connectionLimit: 15`，`utf8mb4`，`dateStrings: true`）、
 `query` / `queryOne` / `execute` / `transaction`；`execute` 返回 `{ affectedRows, insertId }`。
@@ -559,12 +559,36 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
 
 ---
 
+## 11.7 AI 模型回答（批次 G，已交付、已部署、已验收）
+
+- 新表 `lc_site_ai_configs`（site_id PK / enabled / base_url / model / api_key_enc / system_prompt / timeout_sec）；
+  API Key 用 `encryptSecret`（AES-256-GCM `v1:`）落库；`GET/PATCH /api/admin/ai` 只回 `hasApiKey`，**绝不回明文**，
+  也不进 `widget_config_json`（公开 widget-config 不能带 Key）。后台在「知识库问答」tab 的
+  `[data-testid="ai-config-card"]` 配置（`ai-enabled` / `ai-base-url` / `ai-model` / `ai-api-key` / `ai-clear-key` /
+  `ai-timeout` / `ai-system-prompt` / `ai-save` / `ai-test`）。
+- 字段：`enabled`（默认 false）、`baseUrl`（默认 `https://api.openai.com/v1`）、`model`（默认 `gpt-4o-mini`）、
+  `systemPrompt`（空 = 默认模板，`{siteName}`/`{botName}` 占位）、`timeoutSec`（3–60，默认 20）。
+  启用必须已有 Key；校验见 `lib/repos/ai-config.ts`。`POST /api/admin/ai/test` 用表单未保存值（空白 Key 回落已存 Key）测 `/chat/completions`。
+- 运行时（`lib/ai.ts`）：OpenAI 兼容 `POST {baseUrl}/chat/completions`（base 已以 `/chat/completions` 结尾则原样用），
+  `Authorization: Bearer <key>`；system = 自定义/默认提示词 + 当前站点启用知识库（最多 30 条 / 4000 字）+
+  `如果无法根据以上信息可靠回答，请只回复：[[TRANSFER]]`；历史取最近 12 条（访客=user、bot/客服=assistant、跳过 system）。
+- `lib/bot.ts` 的 `produceBotReply`：启用 AI → 调 AI；返回 `[[TRANSFER]]` → 继续走知识库关键词匹配 / 兜底 + 转人工附件；
+  API 失败/超时/空内容/未配置 → 自动回退知识库关键词匹配，再不行回兜底 + `bot-handoff-link`。
+  AI 正常回答 → 普通机器人消息（无转人工链接），仍走 `sender_type='bot'` 的免打扰规则。
+- 只有站点 `botEnabled !== false` 且会话 `status='bot'` 才会用 AI；AI 配置不影响人工会话。
+- 线上实测用 mock OpenAI 服务（`http://172.18.0.1:18999/v1`）：AI 回答、历史上下文、KB 作为 system 参考、
+  `[[TRANSFER]]` 兜底+链接、上游 500 回退 KB、关闭 AI 后不再调接口、Key 加密/不回显/可清除、测试连接 401 报错无 Key。
+
+---
+
 ## 12. 前端页面与 testid
 
 - `/chat`（访客）：`offline-banner` `open-offline-form` `offline-content` `offline-name` `offline-phone`
   `offline-email` `offline-submit` `offline-ticket`；提交时带 header `X-Visitor-Token`。
 - 批次 F 机器人 UI：兜底回复里的转人工链接 `bot-handoff-link`；人工模式条 `human-mode-bar` + `resume-bot`
   （结束人工客服回机器人）。**没有**常驻的 `bot-mode-bar` / `handoff-to-human`（转人工按钮只在兜底回复里出现）。
+- 知识库问答 tab 的 AI 卡片：`ai-config-card` `ai-enabled` `ai-base-url` `ai-model` `ai-api-key` `ai-clear-key`
+  `ai-timeout` `ai-system-prompt` `ai-save` `ai-test`。
 - `/admin`：tab `channels | sites | agents | canned | triggers | products | kb`，**默认 `channels`**（营业时间编辑器在「接入站点」里，
   验收要先点 `getByRole('button', { name: /接入站点/ })`）；`business-hours-<siteKey>` `bh-enabled-<siteKey>`
   `bh-timezone-<siteKey>` `bh-day-<key>-<siteKey>` `bh-start-<key>-<siteKey>` `bh-end-<key>-<siteKey>`
