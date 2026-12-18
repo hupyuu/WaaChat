@@ -97,6 +97,12 @@ export const COLUMN_MIGRATIONS: ColumnMigration[] = [
     column: 'show_avatar',
     ddl: 'ADD COLUMN `show_avatar` TINYINT(1) NOT NULL DEFAULT 1 AFTER `avatar_url`',
   },
+  {
+    name: '20261218_conv_human_handoff_at',
+    table: 'lc_conversations',
+    column: 'human_handoff_at',
+    ddl: 'ADD COLUMN `human_handoff_at` DATETIME NULL',
+  },
 ];
 
 export const INDEX_MIGRATIONS: IndexMigration[] = [

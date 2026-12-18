@@ -52,6 +52,12 @@ export const chatEn: Dictionary = {
   '转接中…': 'Transferring…',
   '转接失败': 'Transfer failed',
   '机器人': 'Bot',
+  '结束人工客服': 'End human support',
+  '切换中…': 'Switching…',
+  '切换失败': 'Failed to switch',
+  '人工客服正在接待': 'An agent is helping you',
+  '正在等待人工客服接入': 'Waiting for an agent',
+  '已转人工留言': 'Message left for the agent',
 
   // —— 离线留言弹窗 ——
   '给我们留言': 'Leave us a message',

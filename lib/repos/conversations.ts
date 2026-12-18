@@ -42,6 +42,8 @@ export interface AttachmentItem {
   productCard?: ProductCardAttachment;
   /** 批次 C：快捷回复按钮选项 */
   quickReplies?: string[];
+  /** 批次 F：机器人兜底回复里的「转人工客服」动作按钮 */
+  handoff?: boolean;
 }
 
 export type MessageSenderType = 'visitor' | 'agent' | 'system' | 'bot';
@@ -339,7 +341,10 @@ export async function queryConversations(opts: {
   }
   if (opts.status && opts.status !== 'all') {
     if (opts.status === 'open') {
-      where.push("c.status IN ('queued','active','offline')");
+      // 人工进行中 + 「转人工过、又回到机器人」的会话（后台仍可介入）
+      where.push(
+        "(c.status IN ('queued','active','offline') OR (c.status = 'bot' AND c.human_handoff_at IS NOT NULL))",
+      );
     } else {
       where.push('c.status = ?');
       params.push(opts.status);
@@ -670,8 +675,25 @@ export async function handoffBotConversation(conversationId: number): Promise<bo
   const res = await execute(
     `UPDATE lc_conversations
         SET status = 'queued', queued_at = NOW(), assigned_agent_id = NULL, assigned_at = NULL,
-            unread_agent_count = GREATEST(unread_agent_count, 1)
+            unread_agent_count = GREATEST(unread_agent_count, 1),
+            human_handoff_at = COALESCE(human_handoff_at, NOW())
       WHERE id = ? AND status = 'bot'`,
+    [conversationId],
+  );
+  return res.affectedRows > 0;
+}
+
+/**
+ * 访客结束人工客服 → 回到机器人。
+ * 保留 human_handoff_at（desk 的「进行中」据此仍显示这类 bot 会话，人工可继续后台介入）。
+ */
+export async function resumeBotConversation(conversationId: number): Promise<boolean> {
+  const res = await execute(
+    `UPDATE lc_conversations
+        SET status = 'bot', queued_at = NULL, assigned_agent_id = NULL, assigned_at = NULL,
+            unread_agent_count = 0,
+            human_handoff_at = COALESCE(human_handoff_at, NOW())
+      WHERE id = ? AND status IN ('queued','active','offline')`,
     [conversationId],
   );
   return res.affectedRows > 0;

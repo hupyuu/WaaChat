@@ -442,8 +442,8 @@ export const adminEn: Dictionary = {
   '运行方式': 'Mode',
   '启用机器人问答（新会话默认由机器人接待）': 'Enable bot Q&A (new conversations start with the bot)',
   '兜底回复（未命中知识库时）': 'Fallback reply (when no knowledge entry matches)',
-  '机器人会按「问题 + 关键词」匹配访客消息；匹配不到时返回兜底回复，访客也可随时点「转人工客服」。':
-    'The bot matches visitor messages by question + keywords; unmatched messages get the fallback reply, and visitors can tap "Talk to a human" at any time.',
+  '机器人会按「问题 + 关键词」匹配访客消息；匹配不到时返回兜底回复，并在回复里给出「转人工客服」链接。':
+    'The bot matches visitor messages by question + keywords; unmatched messages get the fallback reply with a "Talk to a human" link.',
   '保存机器人设置': 'Save bot settings',
   '保存机器人设置失败': 'Failed to save bot settings',
   '机器人设置已保存': 'Bot settings saved',

@@ -538,18 +538,24 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
   （强制 `queued`）。`lc_conversations.status` 因此多出 `bot`，`lc_messages.sender_type` 多出 `bot`
   （`lib/migrations.ts` 的 `SQL_MIGRATIONS` 扩的 ENUM，别再用普通列迁移）。
 - 机器人会话里访客发消息：消息路由在 status=`bot` 时走 `lib/bot.ts`；`lib/bot-match.ts` 做
-  「归一化问题包含 + 关键词 + 单/双字 Dice（阈值 0.55）」匹配，命中回 KB 答案，否则回 `botFallback`。
+  「归一化问题包含 + 关键词 + 单/双字 Dice（阈值 0.55）」匹配，命中回 KB 答案；**答不出来才回 `botFallback`，
+  并在这条回复的 `attachments` 里带一个 `handoff:true` 的动作按钮**（聊天页渲染为 `[data-testid="bot-handoff-link"]`）。
   机器人消息 `sender_type='bot'`：**不加人工未读、不发 desk SSE、不通知 IM、不跑分配 / 离线工单**。
-- 转人工：聊天页 `[data-testid="bot-mode-bar"]` 的 `[data-testid="handoff-to-human"]` 调
-  `POST /api/chat/conversations/[id]/handoff`；或访客发「转人工 / 人工客服 / 我要人工客服」等自动触发。
-  `status bot → queued`、`unread_agent_count=GREATEST(...,1)`；在线时写系统消息「已为您转接人工客服，请稍候。」、
-  推 desk `conversation.created`、通知 IM、跑一轮分配；站点离线则复用 `handleOfflineCapture` 建离线工单。
-  **幂等**：已经不在 `bot` 的会话重复调用不再写消息、不再通知。
-- desk 默认「进行中」列表不含 `bot` 会话；「全部」/ 搜索 / 访客档案可见（状态「机器人接待」）。客服回复或接单会让
-  `bot → active`，之后是正常人工会话。`lib/repos/reports.ts` 的报表查询已用 `c.status <> 'bot'` 排除机器人会话。
+  聊天页**不再有常驻的「转人工客服」按钮**（机器人条已移除）；只有兜底回复里才出现转人工链接。
+- 转人工：兜底回复里的 `bot-handoff-link` 调 `POST /api/chat/conversations/[id]/handoff`；或访客发
+  「转人工 / 人工客服 / 我要人工客服」等自动触发。`status bot → queued`、`unread_agent_count=GREATEST(...,1)`，
+  写 `human_handoff_at`；在线时写系统消息「已为您转接人工客服，请稍候。」、推 desk `conversation.created`、
+  通知 IM、跑一轮分配；站点离线则复用 `handleOfflineCapture` 建离线工单。**幂等**。
+- **访客手动结束人工客服**：`POST /api/chat/conversations/[id]/resume-bot` → `status='bot'`、清负责人 / 队列、
+  `unread_agent_count=0`，写系统消息「已结束人工客服，已切换回智能助手。」；聊天页人工模式条
+  `[data-testid="human-mode-bar"]` 里的 `[data-testid="resume-bot"]` 调它（仅站点 `botEnabled` 时显示，
+  queued/active/offline 都可结束；resolved 不显示）。**`human_handoff_at` 不清**，所以这类 bot 会话仍在
+  desk「进行中」里（状态「机器人接待」），人工可以继续后台介入；客服回复 / 接单仍会把 `bot → active`。
+- desk 的「进行中」= `queued|active|offline` **或** `status='bot' AND human_handoff_at IS NOT NULL`；
+  纯 bot 会话（从未转人工）仍只在「全部」/ 搜索 / 访客档案里。`lib/repos/reports.ts` 已用 `c.status <> 'bot'` 排除机器人会话。
 - 站点关闭 `botEnabled` 后：新会话直接 `queued` 走人工；已在 `bot` 的会话在访客下次进入 / 发消息时自动转人工。
-- 聊天页 `[data-testid="bot-mode-bar"]` 显示机器人名称 + 转人工按钮；机器人消息在消息流里是普通左侧气泡，
-  meta 行带「机器人」小标签。`lib/bot.ts` 取名称 / 兜底：站点配置非空优先，否则用默认常量。
+- 机器人消息在消息流里是普通左侧气泡，meta 行带「机器人」小标签；`lib/bot.ts` 取名称 / 兜底：站点配置非空优先，否则用默认常量。
+- `lc_conversations.human_handoff_at` 是列迁移 `20261218_conv_human_handoff_at`；不要删它（desk 的「进行中」过滤依赖）。
 
 ---
 
@@ -557,6 +563,8 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
 
 - `/chat`（访客）：`offline-banner` `open-offline-form` `offline-content` `offline-name` `offline-phone`
   `offline-email` `offline-submit` `offline-ticket`；提交时带 header `X-Visitor-Token`。
+- 批次 F 机器人 UI：兜底回复里的转人工链接 `bot-handoff-link`；人工模式条 `human-mode-bar` + `resume-bot`
+  （结束人工客服回机器人）。**没有**常驻的 `bot-mode-bar` / `handoff-to-human`（转人工按钮只在兜底回复里出现）。
 - `/admin`：tab `channels | sites | agents | canned | triggers | products | kb`，**默认 `channels`**（营业时间编辑器在「接入站点」里，
   验收要先点 `getByRole('button', { name: /接入站点/ })`）；`business-hours-<siteKey>` `bh-enabled-<siteKey>`
   `bh-timezone-<siteKey>` `bh-day-<key>-<siteKey>` `bh-start-<key>-<siteKey>` `bh-end-<key>-<siteKey>`

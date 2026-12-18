@@ -61,10 +61,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       const site = await getSiteById(conv.siteId);
       if (!site) throw new Error('站点不存在');
 
-      const wantsHuman =
-        site.widgetConfig.botEnabled === false ||
-        isHumanTransferRequest(content) ||
-        (!content && attachments.length > 0);
+      // 附件（没有文字）不自动转人工：机器人同样走「答不出来 → 兜底 + 转人工链接」
+      const wantsHuman = site.widgetConfig.botEnabled === false || isHumanTransferRequest(content);
       if (wantsHuman) {
         const handoff = await transferBotToHuman({
           conversationId: conv.id,

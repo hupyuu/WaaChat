@@ -98,6 +98,7 @@ interface Attachment {
   size: number;
   productCard?: RichProductCard;
   quickReplies?: string[];
+  handoff?: boolean;
 }
 
 interface Message {
@@ -3200,7 +3201,9 @@ function DeskInner() {
                           {m.content && <div>{m.content}</div>}
                           {m.attachments?.map((att, idx) => (
                             <div key={idx} className="mt-1.5">
-                              {att.productCard ? (
+                              {att.handoff ? (
+                                <span className="text-[11px] text-slate-400">{t('转人工客服')}</span>
+                              ) : att.productCard ? (
                                 <ProductCardView card={att.productCard} />
                               ) : att.quickReplies && att.quickReplies.length > 0 ? (
                                 <QuickRepliesView options={att.quickReplies} />

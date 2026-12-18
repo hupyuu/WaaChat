@@ -9,6 +9,7 @@ import {
   getLastVisitorMessage,
   getMessageById,
   handoffBotConversation,
+  type AttachmentItem,
   type ConversationSummary,
   type MessageRecord,
 } from './repos/conversations';
@@ -20,6 +21,7 @@ import type { TicketRecord } from './repos/tickets';
 export const DEFAULT_BOT_NAME = '智能助手';
 export const DEFAULT_BOT_FALLBACK = '抱歉，我暂时没有找到相关答案。您可以换个说法，或点击「转人工客服」。';
 export const BOT_HANDOFF_TEXT = '已为您转接人工客服，请稍候。';
+export const BOT_RESUME_TEXT = '已结束人工客服，已切换回智能助手。';
 
 export function resolveBotName(site: SiteRecord): string {
   const name = (site.widgetConfig.botName || '').trim().slice(0, 40);
@@ -32,7 +34,12 @@ export function resolveBotFallback(site: SiteRecord): string {
 }
 
 /** 以机器人身份落一条回复（sender_type='bot'）：只推访客侧，不打扰人工工作台 */
-async function addBotMessage(site: SiteRecord, conversationId: number, content: string): Promise<MessageRecord> {
+async function addBotMessage(
+  site: SiteRecord,
+  conversationId: number,
+  content: string,
+  attachments?: AttachmentItem[],
+): Promise<MessageRecord> {
   const { message } = await addMessage({
     conversationId,
     senderType: 'bot',
@@ -40,6 +47,7 @@ async function addBotMessage(site: SiteRecord, conversationId: number, content: 
     senderName: resolveBotName(site),
     msgType: 'text',
     content,
+    attachments,
     source: 'web',
   });
   await publishChatEvent(conversationId, { type: 'message.created', payload: { message } });
@@ -53,8 +61,17 @@ async function addBotMessage(site: SiteRecord, conversationId: number, content: 
 export async function produceBotReply(site: SiteRecord, conversationId: number, text: string): Promise<MessageRecord> {
   const entries = await listKbEntries(site.id, { activeOnly: true });
   const matched = matchKb(entries, text);
-  const answer = matched ? matched.entry.answer : resolveBotFallback(site);
-  return addBotMessage(site, conversationId, answer);
+  if (matched) return addBotMessage(site, conversationId, matched.entry.answer);
+  // 答不出来时，在回复里带一个「转人工客服」动作按钮（不要提前一直显示转人工按钮）
+  return addBotMessage(site, conversationId, resolveBotFallback(site), [
+    {
+      url: '',
+      name: '转人工客服',
+      mime: 'application/vnd.waachat.handoff',
+      size: 0,
+      handoff: true,
+    },
+  ]);
 }
 
 export interface BotHandoffResult {

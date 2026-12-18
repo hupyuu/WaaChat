@@ -266,7 +266,7 @@ export function AdminKbTab({
             data-testid="kb-bot-fallback"
           />
           <p className="text-[10px] text-slate-400 mt-1">
-            {t('机器人会按「问题 + 关键词」匹配访客消息；匹配不到时返回兜底回复，访客也可随时点「转人工客服」。')}
+            {t('机器人会按「问题 + 关键词」匹配访客消息；匹配不到时返回兜底回复，并在回复里给出「转人工客服」链接。')}
           </p>
         </div>
         <button

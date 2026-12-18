@@ -19,6 +19,8 @@ import type { Dictionary } from '../types';
 export const apiEn: Dictionary = {
   // ── 会话 / 消息 ────────────────────────────────────────────────
   '会话不存在': 'Conversation not found',
+  '会话已结束': 'This conversation has ended',
+  '机器人问答未启用': 'Bot Q&A is not enabled',
   '会话已结束，无法接单': 'This conversation has ended and can no longer be claimed',
   '会话刚被分配给其他客服，请刷新后重试':
     'This conversation was just assigned to another agent; please refresh and try again',

@@ -7,7 +7,7 @@ import { useI18n } from '@/components/i18n-provider';
 import { EmojiPicker } from '@/components/emoji-picker';
 import { BrandLogo } from '@/components/brand-logo';
 import { AgentAvatar } from '@/components/agent-avatar';
-import { IconChevronRight, IconClose, IconHelpCircle, IconPaperclip, IconSend, IconSmile, IconSparkles } from '@/components/icons';
+import { IconChevronRight, IconClose, IconHelpCircle, IconPaperclip, IconSend, IconSmile } from '@/components/icons';
 import { ProductCardView, QuickRepliesView, type RichProductCard } from '@/components/rich-message-card';
 
 interface Attachment {
@@ -17,6 +17,8 @@ interface Attachment {
   size: number;
   productCard?: RichProductCard;
   quickReplies?: string[];
+  /** 批次 F：机器人兜底回复里的「转人工客服」动作 */
+  handoff?: boolean;
 }
 
 interface ChatMessage {
@@ -141,6 +143,7 @@ function ChatInner() {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
   const [handoffLoading, setHandoffLoading] = useState(false);
+  const [resumingBot, setResumingBot] = useState(false);
   const [csatScore, setCsatScore] = useState(5);
   const [csatComment, setCsatComment] = useState('');
   const [csatDone, setCsatDone] = useState(false);
@@ -520,6 +523,43 @@ function ChatInner() {
       setError(e instanceof Error ? e.message : t('转接失败'));
     } finally {
       setHandoffLoading(false);
+    }
+  };
+
+  /** 批次 F：访客手动结束人工客服，回到机器人对话 */
+  const resumeBot = async () => {
+    if (!session || resumingBot) return;
+    setResumingBot(true);
+    setError('');
+    try {
+      const res = await fetch(`/api/chat/conversations/${session.conversation.id}/resume-bot`, {
+        method: 'POST',
+        headers: { 'X-Visitor-Token': session.visitor.visitorToken },
+      });
+      const json = (await res.json()) as {
+        ok: boolean;
+        data?: {
+          resumed?: boolean;
+          conversation?: SessionData['conversation'];
+          message?: ChatMessage | null;
+          queue?: QueueInfo | null;
+        };
+        error?: string;
+      };
+      if (!json.ok) throw new Error(json.error ? tApi(json.error) : t('切换失败'));
+      const d = json.data;
+      if (d?.conversation) {
+        setSession((prev) => (prev ? { ...prev, conversation: d.conversation! } : prev));
+      }
+      if (d && 'queue' in d) setQueue(d.queue ?? null);
+      if (d?.message) {
+        setMessages((prev) => (prev.some((x) => x.id === d.message!.id) ? prev : [...prev, d.message!]));
+        scrollToBottom();
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t('切换失败'));
+    } finally {
+      setResumingBot(false);
     }
   };
 
@@ -1093,7 +1133,22 @@ function ChatInner() {
                 {m.content && <div>{m.content}</div>}
                 {m.attachments?.map((att, idx) => (
                   <div key={idx} className="mt-1.5">
-                    {att.productCard ? (
+                    {att.handoff ? (
+                      session?.conversation.status === 'bot' ? (
+                        <button
+                          type="button"
+                          onClick={() => void handoffToHuman()}
+                          disabled={handoffLoading}
+                          className="mt-0.5 inline-flex items-center text-xs font-medium underline underline-offset-2 disabled:opacity-50"
+                          style={{ color: primary }}
+                          data-testid="bot-handoff-link"
+                        >
+                          {t('转人工客服')}
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">{t('转人工客服')}</span>
+                      )
+                    ) : att.productCard ? (
                       <ProductCardView card={att.productCard} primaryColor={primary} />
                     ) : att.quickReplies && att.quickReplies.length > 0 ? (
                       <QuickRepliesView
@@ -1136,27 +1191,33 @@ function ChatInner() {
         </div>
       )}
 
-      {!showPreChat && session?.conversation.status === 'bot' && (
-        <div
-          className="px-3 py-2 border-t border-slate-200/80 bg-blue-50/60 flex items-center justify-between gap-2 shrink-0"
-          data-testid="bot-mode-bar"
-        >
-          <span className="text-[11px] text-slate-600 truncate flex items-center gap-1.5">
-            <IconSparkles size={13} className="text-blue-600 shrink-0" />
-            {t('{name} 正在为您解答', { name: session.site.widgetConfig.botName || '智能助手' })}
-          </span>
-          <button
-            type="button"
-            onClick={() => void handoffToHuman()}
-            disabled={handoffLoading}
-            className="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-medium text-white disabled:opacity-50 transition-opacity"
-            style={{ backgroundColor: primary }}
-            data-testid="handoff-to-human"
+      {!showPreChat &&
+        session &&
+        session.conversation.status !== 'bot' &&
+        session.conversation.status !== 'resolved' &&
+        session.site.widgetConfig.botEnabled !== false && (
+          <div
+            className="px-3 py-2 border-t border-slate-200/80 bg-slate-50 flex items-center justify-between gap-2 shrink-0"
+            data-testid="human-mode-bar"
           >
-            {handoffLoading ? t('转接中…') : t('转人工客服')}
-          </button>
-        </div>
-      )}
+            <span className="text-[11px] text-slate-600 truncate">
+              {session.conversation.status === 'offline'
+                ? t('已转人工留言')
+                : queue?.queued
+                  ? t('正在等待人工客服接入')
+                  : t('人工客服正在接待')}
+            </span>
+            <button
+              type="button"
+              onClick={() => void resumeBot()}
+              disabled={resumingBot}
+              className="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-medium border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-50 transition-colors"
+              data-testid="resume-bot"
+            >
+              {resumingBot ? t('切换中…') : t('结束人工客服')}
+            </button>
+          </div>
+        )}
 
       {!showPreChat && (
       <div className="px-3 pt-2.5 pb-2 border-t border-slate-200/80 bg-white shrink-0 relative">

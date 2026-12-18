@@ -85,6 +85,10 @@ function messageBody(m: MessageRecord, appUrl?: string): string {
   const parts: string[] = [];
   if (m.content) parts.push(m.content);
   for (const a of m.attachments ?? []) {
+    if (a.handoff) {
+      parts.push('【转人工客服】');
+      continue;
+    }
     const kind = (a.mime || '').startsWith('image/') ? '图片' : '文件';
     parts.push(`[${kind}] ${a.name || '附件'} <${absoluteUrl(a.url, appUrl)}>`);
   }
