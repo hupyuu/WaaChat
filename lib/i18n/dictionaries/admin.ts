@@ -516,8 +516,8 @@ export const adminEn: Dictionary = {
   'AI 返回超过 {max} 条，已按上限处理。': 'AI returned more than {max} entries; the cap was applied.',
   'AI 正在读取网站并生成…': 'AI is reading the website and generating…',
   '开始生成并添加': 'Generate and add',
-  '读取网站和生成可能都需要一些时间，请稍候。':
-    'Reading the website and generating may take a little while. Please wait.',
+  '读取网站和生成可能需要几分钟，请勿关闭弹窗。':
+    'Reading the website and generating may take a few minutes. Please keep this dialog open.',
   'AI 添加知识库失败': 'Failed to add knowledge via AI',
   'AI 未新增知识库条目': 'AI did not add any knowledge entries',
 

@@ -32,6 +32,8 @@ interface KbAiCandidate {
 
 const MAX_EXISTING_QUESTION_CONTEXT_ITEMS = 300;
 const MAX_EXISTING_QUESTION_CONTEXT_CHARS = 8000;
+/** 知识库生成可能输出几十条问答，不能沿用站点聊天回复的 3–60 秒超时。 */
+const AI_KB_AI_TIMEOUT_SEC = 240;
 
 const KB_SYSTEM_PROMPT = `你是企业网站的客服知识库编辑。请根据用户提示词和提供的网站内容，提取客户最可能咨询的问题，生成客服机器人可以直接使用的问答知识库。
 
@@ -177,10 +179,14 @@ export async function generateKbWithAi(input: {
     listKbEntries(input.siteId),
   ]);
 
-  const raw = await callChatCompletion(input.config, [
-    { role: 'system', content: KB_SYSTEM_PROMPT },
-    { role: 'user', content: buildUserPrompt(prompt, website, existing) },
-  ]);
+  const raw = await callChatCompletion(
+    input.config,
+    [
+      { role: 'system', content: KB_SYSTEM_PROMPT },
+      { role: 'user', content: buildUserPrompt(prompt, website, existing) },
+    ],
+    { timeoutSec: AI_KB_AI_TIMEOUT_SEC },
+  );
 
   const allCandidates = parseKbCandidates(raw);
   const limited = allCandidates.length > AI_KB_MAX_ENTRIES_PER_RUN;

@@ -662,6 +662,11 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
 - 验收（2026-12-19，临时站点 #20 + 本地 mock 网站/AI，已清理）：35 项全过。覆盖网站正文进入 AI 请求、
   已有问题/答案判重（3 条 → 新增 1、跳过 2）、105 条截断为 100、默认提示词、UI 弹窗提交与列表刷新；
   生产站点 #1 知识库仍 2 条、会话 72/73 保留。
+- 超时（2026-12-19 晚修复）：知识库生成使用独立的 240 秒 AI 超时（`lib/kb-ai.ts` 的 `AI_KB_AI_TIMEOUT_SEC`），
+  不再沿用站点聊天的 3–60 秒 `timeoutSec`；`callChatCompletion` 的超时现在覆盖响应体读取
+  （之前收到响应头就 `clearTimeout`，慢响应/流式响应可能挂住）。
+- 2026-12-19 晚复核（临时站点 #22 + mock AI 延迟 15 秒、站点聊天超时设为 10 秒）：API 生成 2 条耗时 15.0s 成功，
+  UI 同流程生成 2 条并刷新列表；临时站点已清理，生产站点 #1 知识库仍 2 条。
 
 ---
 
@@ -677,9 +682,9 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
 - 知识库「AI添加知识库」：`open-kb-ai-modal` / `kb-ai-modal` / `kb-ai-prompt` / `kb-ai-submit` /
   `kb-ai-result` / `kb-ai-error`；默认提示词含 `***`，验收时要替换成可访问的网站 URL。
 - `/admin`「客服账号」行：`agent-name-<id>` / `edit-agent-name-<id>` / `agent-name-input-<id>` / `agent-name-save-<id>`。
-- `/admin`：tab `channels | sites | agents | canned | triggers | products | kb`，**默认 `channels`**；主内容区已改为
-  100% 宽（不再 `max-w-6xl mx-auto`），各列表页的新增表单改为按钮弹出 `AdminModal`
-  （`components/admin-modal.tsx`，支持 Esc / 点击遮罩关闭）。营业时间编辑器在「接入站点 → 营业时间」标签里，
+- `/admin`：tab `channels | sites | agents | canned | triggers | products | kb`，**默认 `channels`**；主内容区为
+  `max-w-6xl mx-auto`（2026-12-19 晚按用户要求改回；`data-testid="admin-content"`），各列表页的新增表单改为按钮弹出
+  `AdminModal`（`components/admin-modal.tsx`，支持 Esc / 点击遮罩关闭）。营业时间编辑器在「接入站点 → 营业时间」标签里，
   验收先点 `getByRole('button', { name: /接入站点/ })`，再点 `site-tab-<siteKey>-hours`；`business-hours-<siteKey>`
   `bh-enabled-<siteKey>` `bh-timezone-<siteKey>` `bh-day-<key>-<siteKey>` `bh-start-<key>-<siteKey>`
   `bh-end-<key>-<siteKey>` `bh-save-<siteKey>`。**新建站点表单不带 `businessHours`**。

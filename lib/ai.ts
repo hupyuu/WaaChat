@@ -44,6 +44,11 @@ export interface AiCallConfig {
   timeoutSec: number;
 }
 
+export interface AiCallOptions {
+  /** 覆盖站点配置的聊天超时，用于知识库生成这类长耗时任务。 */
+  timeoutSec?: number;
+}
+
 function messageTextForAi(m: MessageRecord): string {
   const content = (m.content || '').trim();
   const attachments = m.attachments ?? [];
@@ -143,48 +148,69 @@ function extractErrorDetail(text: string, apiKey: string): string {
   return detail;
 }
 
-export async function callChatCompletion(cfg: AiCallConfig, messages: AiChatMessage[]): Promise<string> {
+export async function callChatCompletion(
+  cfg: AiCallConfig,
+  messages: AiChatMessage[],
+  options?: AiCallOptions,
+): Promise<string> {
   const apiKey = (cfg.apiKey || '').trim();
   if (!apiKey) throw new Error('请填写 API Key');
   const baseUrl = validateAiBaseUrl(cfg.baseUrl || '');
   const model = normalizeAiModel(cfg.model || '');
-  const timeoutSec = normalizeAiTimeout(cfg.timeoutSec);
+  const requestedTimeout = Number(options?.timeoutSec);
+  const timeoutSec =
+    Number.isFinite(requestedTimeout) && requestedTimeout > 0
+      ? Math.min(Math.max(Math.floor(requestedTimeout), 3), 3600)
+      : normalizeAiTimeout(cfg.timeoutSec);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutSec * 1000);
-
-  let res: Response;
-  try {
-    res = await fetch(chatCompletionsUrl(baseUrl), {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({ model, messages }),
-      signal: controller.signal,
-    });
-  } catch (err) {
-    if ((err as { name?: string })?.name === 'AbortError') throw new Error('AI 接口请求超时');
+  const requestErrorMessage = (err: unknown): string => {
+    if (controller.signal.aborted || (err as { name?: string })?.name === 'AbortError') {
+      return 'AI 接口请求超时';
+    }
     const msg = err instanceof Error ? err.message : '';
-    throw new Error(msg && !msg.includes(apiKey) ? `AI 接口请求失败：${msg}` : 'AI 接口请求失败');
+    return msg && !msg.includes(apiKey) ? `AI 接口请求失败：${msg}` : 'AI 接口请求失败';
+  };
+
+  try {
+    let res: Response;
+    try {
+      res = await fetch(chatCompletionsUrl(baseUrl), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({ model, messages }),
+        signal: controller.signal,
+      });
+    } catch (err) {
+      throw new Error(requestErrorMessage(err));
+    }
+
+    let text: string;
+    try {
+      text = await res.text();
+    } catch (err) {
+      throw new Error(requestErrorMessage(err));
+    }
+
+    if (!res.ok) {
+      const detail = extractErrorDetail(text, apiKey);
+      throw new Error(detail ? `AI 接口返回 HTTP ${res.status}：${detail}` : `AI 接口返回 HTTP ${res.status}`);
+    }
+    let data: unknown;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new Error('AI 接口返回格式不正确');
+    }
+    const content = extractContent(data);
+    if (!content) throw new Error('AI 接口返回内容为空');
+    return content;
   } finally {
     clearTimeout(timer);
   }
-
-  const text = await res.text();
-  if (!res.ok) {
-    const detail = extractErrorDetail(text, apiKey);
-    throw new Error(detail ? `AI 接口返回 HTTP ${res.status}：${detail}` : `AI 接口返回 HTTP ${res.status}`);
-  }
-  let data: unknown;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    throw new Error('AI 接口返回格式不正确');
-  }
-  const content = extractContent(data);
-  if (!content) throw new Error('AI 接口返回内容为空');
-  return content;
 }
 
 export async function generateAiReply(input: {

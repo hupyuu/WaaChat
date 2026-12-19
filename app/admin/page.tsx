@@ -1025,7 +1025,7 @@ export default function AdminPage() {
         </div>
       )}
 
-      <div className="w-full p-6">
+      <div className="max-w-6xl mx-auto p-6" data-testid="admin-content">
         <div className="flex flex-wrap gap-1.5 mb-6 bg-white p-1.5 rounded-xl border border-slate-200/90 shadow-2xs w-fit">
           {(
             [

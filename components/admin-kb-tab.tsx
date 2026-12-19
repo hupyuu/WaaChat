@@ -474,7 +474,7 @@ export function AdminKbTab({
               </button>
               {aiGenerating && (
                 <span className="text-[11px] text-slate-400">
-                  {t('读取网站和生成可能都需要一些时间，请稍候。')}
+                  {t('读取网站和生成可能需要几分钟，请勿关闭弹窗。')}
                 </span>
               )}
             </div>
