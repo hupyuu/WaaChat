@@ -1,21 +1,84 @@
-MIT License
+WaaChat 源码可用许可 v1.0
+（WaaChat Source-Available License v1.0）
 
-Copyright (c) 2026 WaaChat Contributors
+版权所有 (c) 2026 WaaChat Contributors。保留所有权利。
+项目联系 / 商业授权 / 定制合作：https://www.hupyuu.com
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+本许可属于「源码可用（Source-Available）」许可，并非 OSI（Open Source Initiative）定义的开源许可证。使用、复制、修改、Fork、分发或部署本软件，即表示你同意以下条款。
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. 免费授权
+在遵守本许可的前提下，任何个人可免费使用、复制、修改和 Fork 本软件，用于个人学习、教育、评估以及非商业项目。
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+2. 来源标注
+任何使用、复制、修改、Fork、分发或公开部署，均必须保留本许可、版权声明及其他声明。公开部署或分发时，必须在网站页脚、关于页面或同等显著位置注明来源 WaaChat，并附上 https://www.hupyuu.com（或原项目仓库）的链接，例如保留「Powered by WaaChat」及链接。修改版本必须明确说明已作修改。不得删除、遮蔽或误导来源信息。
+
+3. 商业使用
+下列情形均属于「商业使用」：公司、组织或其他实体在内部业务、生产环境或对外服务中的使用；以营利为目的使用；用于向客户交付、SaaS 或托管服务、转售，或集成到商业产品或服务等。商业使用不属于本许可的免费授权范围，必须事先取得单独的书面商业授权。商业授权联系：https://www.hupyuu.com。
+
+4. 定制化合作
+定制开发、部署、集成、合作请联系：https://www.hupyuu.com。
+
+5. 商标与背书
+除为履行来源标注义务或客观说明项目外，不得使用 WaaChat 的名称、标识或商标。修改版本或 Fork 不得暗示获得官方认可、赞助或背书。
+
+6. 无担保
+本软件按「现状」提供，不附带任何明示或暗示的担保，包括但不限于适销性、特定用途适用性、不侵权及无错误运行。使用本软件的风险由你自行承担。
+
+7. 责任限制
+在任何情况下，版权人或许可人均不对因使用或无法使用本软件而产生的任何直接、间接、偶然、特殊、惩罚性或后果性损害承担责任，包括但不限于利润损失、数据丢失、业务中断或第三方索赔，即使已被告知此类损害的可能性。
+
+8. 终止
+如果你违反本许可的任何条款，本许可将自动终止。终止后，你必须立即停止使用并删除所有副本。第 2、3、5、6、7、9、10 条在终止后继续有效。
+
+9. 不得转授权 / 再许可
+你不得将本软件或其修改版本转授权、再许可，或按与本许可相冲突的条款分发。
+
+10. 第三方组件
+本软件使用的第三方依赖仍受其各自许可约束；本许可不改变这些第三方许可。
+
+11. 其他
+本许可是关于本软件的完整约定，取代此前就本软件达成的任何理解。若本许可任何条款被认定无效或不可执行，其余条款仍然有效。
+
+英文参考版本如下；如中英文版本不一致，以中文版本为准。
+
+---
+
+WaaChat Source-Available License v1.0
+
+Copyright (c) 2026 WaaChat Contributors. All rights reserved.
+Project contact / commercial licensing / customization: https://www.hupyuu.com
+
+This is a source-available license, not an open-source license approved by the Open Source Initiative (OSI). By using, copying, modifying, forking, distributing, or deploying the Software, you agree to the following terms.
+
+1. Free Grant
+Subject to this License, any individual may use, copy, modify, and fork the Software free of charge for personal learning, education, evaluation, and non-commercial projects.
+
+2. Attribution
+All uses, copies, modifications, forks, distributions, and public deployments must retain this License, the copyright notices, and other notices. Public deployments or distributions must prominently credit WaaChat and include a link to https://www.hupyuu.com (or the original project repository), for example by retaining "Powered by WaaChat" with the link in a page footer, about page, or equivalent location. Modified versions must clearly state that changes were made. You may not remove, obscure, or misrepresent the origin of the Software.
+
+3. Commercial Use
+"Commercial Use" includes use by a company, organization, or other entity in internal business operations, production environments, or external services; any use for revenue; use in customer delivery, SaaS or hosted services, resale, or integration into commercial products or services. Commercial Use is not granted under this License. You must obtain a separate written commercial license before any Commercial Use. Contact: https://www.hupyuu.com.
+
+4. Customization
+For custom development, deployment, integration, or customization cooperation, contact: https://www.hupyuu.com.
+
+5. Trademarks and Endorsement
+You may not use the WaaChat name, logo, or trademarks except as necessary for attribution or to refer to the project. Modified versions and forks must not imply official approval, sponsorship, or endorsement.
+
+6. No Warranty
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, NON-INFRINGEMENT, AND ERROR-FREE OPERATION. YOU BEAR ALL RISKS ARISING FROM YOUR USE OF THE SOFTWARE.
+
+7. Limitation of Liability
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR LICENSOR BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, PUNITIVE, OR CONSEQUENTIAL DAMAGES, INCLUDING BUT NOT LIMITED TO LOSS OF PROFITS, DATA, BUSINESS INTERRUPTION, OR THIRD-PARTY CLAIMS, ARISING FROM OR IN CONNECTION WITH THE USE OR INABILITY TO USE THE SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
+
+8. Termination
+This License terminates automatically if you breach any of its terms. Upon termination, you must immediately stop using the Software and delete all copies. Sections 2, 3, 5, 6, 7, 9, and 10 survive termination.
+
+9. No Sublicensing or Relicensing
+You may not sublicense or relicense the Software or any modified version, or distribute it under terms that conflict with this License.
+
+10. Third-Party Components
+Third-party dependencies used by the Software remain subject to their own licenses. This License does not alter those licenses.
+
+11. Miscellaneous
+This License is the entire agreement regarding the Software and supersedes any prior understanding. If any provision is held invalid or unenforceable, the remaining provisions remain in effect.

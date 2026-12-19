@@ -642,7 +642,7 @@
   function setOpen(next) {
     if (next && !isDisplayVisible()) return; // 规则不显示/宿主强制隐藏时，不允许弹出（也不提前建会话）
     open = next;
-    // 供宿主 CSS 判断（如 waayun 的「关闭悬浮窗 ×」在聊天打开时一起隐藏）
+    // 供宿主 CSS 判断（例如宿主自己的「关闭悬浮窗 ×」在聊天打开时一起隐藏）
     if (open) root.dataset.open = '1';
     else delete root.dataset.open;
     applyLauncherStyle();

@@ -4,3 +4,5 @@ node_modules
 data
 .next/cache
 *.log
+CLAUDE.md
+scripts/patch-nginx-waachat-root.py

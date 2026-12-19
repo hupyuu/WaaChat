@@ -1,7 +1,7 @@
 /**
  * 子路径部署（basePath）统一前缀工具。
  *
- * WaaChat 常被挂在某个域名的子路径下（例如 https://www.waayun.com/kf/），
+ * WaaChat 常被挂在某个域名的子路径下（例如 https://example.com/waachat/），
  * 以便「不单独申请域名」就能给 HTTPS 站点嵌入 widget.js / iframe 聊天窗口。
  *
  * - `next.config.ts` 用同一个环境变量设置 Next 的 `basePath`

@@ -88,7 +88,7 @@ export const chatEn: Dictionary = {
 
   // —— 错误提示（本地兜底文案）——
   '无法连接到客服': 'Unable to connect to the agent',
-  '缺少 site 参数（例如 /chat?site=waayun）': 'Missing site parameter (for example /chat?site=waayun)',
+  '缺少 site 参数（例如 /chat?site=demo）': 'Missing site parameter (for example /chat?site=demo)',
   '连接客服失败': 'Failed to connect to the agent',
   '发送失败': 'Failed to send the message',
   '请填写留言内容': 'Please enter your message',

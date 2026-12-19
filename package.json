@@ -2,8 +2,9 @@
   "name": "waachat",
   "version": "1.0.0",
   "private": false,
-  "description": "WaaChat — Open-source Multi-tenant LiveChat & Omnichannel IM Support Hub (DingTalk, WeCom, Telegram, Feishu, Slack)",
-  "license": "MIT",
+  "description": "WaaChat — Source-available multi-tenant LiveChat, AI customer service & omnichannel IM support hub (DingTalk, WeCom, Telegram, Feishu, Slack)",
+  "license": "SEE LICENSE IN LICENSE",
+  "homepage": "https://www.hupyuu.com",
   "scripts": {
     "dev": "next dev -p 3003",
     "build": "next build",

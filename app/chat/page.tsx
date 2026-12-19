@@ -232,7 +232,7 @@ function ChatInner() {
   const initSession = useCallback(
     async (forceNew = false) => {
       if (!siteKey) {
-        setError(t('缺少 site 参数（例如 /chat?site=waayun）'));
+        setError(t('缺少 site 参数（例如 /chat?site=demo）'));
         return;
       }
       setError('');

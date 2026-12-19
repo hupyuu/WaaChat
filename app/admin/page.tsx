@@ -861,7 +861,7 @@ export default function AdminPage() {
   };
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:3003';
-  /** 公开根地址（子路径部署时带 basePath，如 https://www.waayun.com/kf） */
+  /** 公开根地址（子路径部署时带 basePath，如 https://example.com/waachat） */
   const publicBase = origin + BASE_PATH;
 
   const createChannel = async (e: React.FormEvent) => {
@@ -1261,7 +1261,7 @@ export default function AdminPage() {
                   <label className="block text-xs font-medium text-slate-600 mb-1">{t('站点标识 (siteKey)')}</label>
                   <input
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm font-mono"
-                    placeholder={t('例如：waayun / crh8')}
+                    placeholder={t('例如：demo / shop')}
                     value={siteKey}
                     onChange={(e) => setSiteKey(e.target.value)}
                     required
@@ -1271,7 +1271,7 @@ export default function AdminPage() {
                   <label className="block text-xs font-medium text-slate-600 mb-1">{t('站点显示名称')}</label>
                   <input
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"
-                    placeholder={t('例如：蛙云手机')}
+                    placeholder={t('例如：示例商城')}
                     value={siteName}
                     onChange={(e) => setSiteName(e.target.value)}
                     required
@@ -1292,7 +1292,7 @@ export default function AdminPage() {
                   <label className="block text-xs font-medium text-slate-600 mb-1">{t('业务上下文 Webhook URL（可选）')}</label>
                   <input
                     className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs font-mono"
-                    placeholder="https://www.waayun.com/api/support/waachat-context"
+                    placeholder="https://your-site.com/api/waachat-context"
                     value={siteWebhook}
                     onChange={(e) => setSiteWebhook(e.target.value)}
                   />

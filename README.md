@@ -1,6 +1,8 @@
 # WaaChat
 
-开源多租户实时客服中心（对标 LiveChat 核心工作台体验）+ **5 大 IM 通道插件化热连接池**（钉钉 / 企业微信 / Telegram / 飞书 / Slack）+ **知识库 / AI 客服机器人**。
+多租户实时客服中心（源码开放，适用于电商独立站、产品、公司门户类网站，一次部署管理多站）+ **5 大 IM 通道插件化热连接池**（钉钉 / 企业微信 / Telegram / 飞书 / Slack）+ **知识库 / AI 客服机器人**。
+
+> **许可提示**：个人学习、非商业使用与 Fork 免费，但任何复制、修改、分发和公开部署都必须保留版权声明并注明来源；公司 / 组织商用、SaaS、客户交付等需另行获取商业授权。商业授权与定制合作：<https://www.hupyuu.com>。完整条款见 [LICENSE](LICENSE)。
 
 ## 核心特性
 
@@ -26,8 +28,11 @@
 ## 一、首次安装（推荐：安装向导）
 
 ```bash
+# 依赖：Node.js 22 + pnpm 11（构建需要）、Docker / Docker Compose、MySQL 8+、Redis 7+
 git clone <repo> waachat && cd waachat
-cp .env.example .env.local          # 可留空，安装向导会写入 data/install.json
+cp .env.example .env.local          # 先填好 MySQL / Redis 连接，或稍后在安装向导中写入 data/install.json
+pnpm install && pnpm build           # 当前 Dockerfile 复用本地生成的 .next/standalone 产物
+docker network create app-network 2>/dev/null || true
 docker compose up -d --build
 ```
 
@@ -132,26 +137,28 @@ WaaChat 在客服打开会话时向站点配置的 `contextWebhookUrl` 发送 `P
 
 ## 三、部署
 
-### 目录与容器
+### 依赖
 
-| 项 | 值 |
-|---|---|
-| 项目目录 | `/root/app-waachat`（git `main`） |
-| **容器名 / 镜像** | **`app-waachat`** / `app-waachat:latest` |
-| 网络 | `app-network` |
-| 端口 | `0.0.0.0:3003:3003`（容器内 `PORT=3003`） |
-| 数据目录 | 宿主 `data/` → 容器 `/app/data`（`data/uploads` 存附件，`data/install.json` 存安装配置） |
-| MySQL | 复用宿主 `app-mysql`（`127.0.0.1:3268`→3306），**独立库 `waachat`** |
-| Redis | 复用宿主 `app-redis`（`127.0.0.1:6379`），**独立前缀 `waachat:`** |
+- Node.js 22 + pnpm 11（本地构建 `.next` 时需要）
+- Docker / Docker Compose
+- MySQL 8+ 与 Redis 7+（可使用外部服务，也可使用安装向导生成的完整编排）
 
-### 部署脚本
+> 当前仓库的 `Dockerfile` 直接复用本地构建好的 `.next/standalone`，不会在镜像内执行 `next build`。首次部署请先执行 `pnpm install && pnpm build`。仓库自带的 `docker-compose.yml` 是单容器示例，默认使用外部 Docker 网络 `app-network`，并假定 MySQL / Redis 已在同一网络，或可通过 `.env.local` 中的地址访问。
+
+### 启动
 
 ```bash
-cd /root/app-waachat
-./scripts/deploy.sh          # typecheck → next build → docker build → 重建容器 → 健康检查
+cp .env.example .env.local   # 填写 MySQL / Redis 连接；可稍后在安装向导中覆盖
+pnpm install && pnpm build
+docker network create app-network 2>/dev/null || true
+docker compose up -d --build
 ```
 
-健康检查**必须带 basePath**：`http://127.0.0.1:3003/waachat/api/health`。
+如果 MySQL / Redis 跑在宿主机，请把 `MYSQL_HOST` / `REDIS_HOST` 改成容器可达的地址（Linux 可用 Docker 网关地址）。首次启动后打开 `http://<服务器IP>:3003/setup`，按向导完成数据库、Redis、子路径和管理员配置；向导会生成一份自带 MySQL + Redis 的完整 `docker-compose.yml`、`.env`、`nginx.conf.example` 与部署说明。
+
+- 本地开发：`pnpm dev`（默认端口 `3003`）。
+- 健康检查：`http://127.0.0.1:3003/api/health`；使用子路径时加上前缀，例如 `/waachat/api/health`。
+- 容器重建后，`data/` 会保留上传文件与 `install.json`，请勿把它提交到 Git。
 
 ### 子路径部署（如 `https://example.com/waachat/`）
 
@@ -163,6 +170,7 @@ cd /root/app-waachat
 - `public/widget.js` 按自身 `src` 自动推导站点根路径，业务站只要写
   `<script src="https://example.com/waachat/widget.js" data-site="xxx">` 即可；
 - nginx 侧 `location ^~ /waachat/ { proxy_pass http://waachat:3003; }`（**不要**在 `proxy_pass` 末尾加 `/`，路径原样透传），并保留 `proxy_buffering off` + `Upgrade/Connection` 头（SSE 需要）；
+- 如果子路径前缀根（如 `/waachat`，无尾斜杠）被访问，建议单独加一条精确匹配 `location = /waachat { ... }`，避免与 Next 的去尾斜杠 308 规则形成重定向循环；
 - ⚠️ nginx 的 `location` 级 `add_header` 会**丢弃** server 级继承的所有 `add_header`，需要的头要在 location 里重写一遍；
 - ⚠️ 该 location 里**故意不下发** `X-Frame-Options`（否则跨站 iframe 嵌不了聊天窗），改用 CSP `frame-ancestors *`。
 
@@ -295,3 +303,21 @@ WaaChat 的钉钉通道用 **Stream 长连接**接收消息（客服在钉钉里
 - 站点级可在「接入站点 → 挂件外观」统一设置商品卡片尺寸（自适应 / 小 / 中 / 大 / 自定义）和默认图片比例（auto / 1:1 / 4:3 / 3:4 / 16:9）；单个商品可覆盖图片比例。
 - 客服在 `/desk` 会话中可选择商品卡片发送给访客；卡片按会话所属站点配置渲染。
 - 列表支持逐项勾选、全选、已选计数和批量删除：`POST /api/admin/products/bulk-delete`，请求 `{ "ids": [1, 2] }`，返回 `{ "deleted": 2 }`；单次最多 1000 项。
+
+---
+
+## 十、许可与商业合作
+
+WaaChat 使用 **WaaChat Source-Available License（源码可用许可）**，**不是 OSI 定义的开源许可证**。核心规则如下：
+
+| 使用方式 | 说明 |
+|---|---|
+| 个人学习、评估、非商业项目 | 免费 |
+| Fork / 修改 / 非商业分发 | 允许，但必须保留版权声明和本许可，并注明修改 |
+| 公司 / 组织内部使用、生产环境、SaaS、客户交付、转售、商业集成 | 需另行获取商业授权 |
+| 定制开发 / 部署 / 集成合作 | 联系 <https://www.hupyuu.com> |
+
+- **来源标注**：任何使用、复制、修改、Fork、分发或公开部署，都应保留版权与许可声明，并明确注明来源 WaaChat 及 <https://www.hupyuu.com>。公开部署应在页脚、关于页面或同等显著位置保留 `Powered by WaaChat` 及链接（或同等来源说明）。
+- **商业授权 / 定制合作**：<https://www.hupyuu.com>
+- **完整条款**：见 [LICENSE](LICENSE)（中文版本优先）。
+- 欢迎个人 Fork 和提交改进；提交贡献即表示同意按本项目的许可发布。

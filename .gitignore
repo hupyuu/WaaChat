@@ -1,10 +1,68 @@
+# Dependencies
 node_modules/
+.pnpm-store/
+
+# Next.js / build output
 .next/
-data/
+out/
+build/
+dist/
+*.tsbuildinfo
+
+# Environment & secrets
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+
+# Runtime data
+data/
+uploads/
+storage/
+backups/
+*.dump
+*.sql.gz
+*.bak
+*.orig
+
+# Local compose overrides
+docker-compose.override.yml
+
+# Logs
 *.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Tests & coverage
+coverage/
+.nyc_output/
+playwright-report/
+test-results/
+.playwright/
+
+# Tooling / caches
+.vercel/
+.turbo/
+.cache/
+.eslintcache
+
+# Editors / OS
 .DS_Store
-tsconfig.tsbuildinfo
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Project-specific generated files
 .avatar-sheet.png
+
+# Internal workspace notes / private deployment helpers
+CLAUDE.md
+scripts/patch-nginx-waachat-root.py
