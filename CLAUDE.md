@@ -3,11 +3,12 @@
 > 本文件是**给 AI 助手的工作备忘录**：只记录「踩过坑才知道」的约定和当前真实状态。
 > 改代码前先读一遍；本文件没写的，说明还不重要。
 >
-> 最后更新：2026-12-19 · 对应版本：**V1.0 + V1.5 批次 1–7 + V1.6 + V1.7 + V1.8 + V1.9 全部已交付并部署**
+> 最后更新：2026-12-19 · 对应版本：**V1.0 + V1.5 批次 1–7 + V1.6 + V1.7 + V1.8 + V1.9 + V1.10 全部已交付并部署**
 > （V1.6 = 安装向导 / LOGO / 客服头像 / Context 图片 / 中英双语 / 子路径迁移到 /waachat；
 >  V1.7 = 客服头像预设（默认 = 本站 LOGO + 备用 + 自定义上传）/ nginx 前缀根重定向修复；
 >  V1.8 = 预设头像升级为 15 个角色（分男女 / 装扮 / 发型，中英双语名）；
->  V1.9 = AI 单 IP 每日限额 / 系统默认提示词弹窗 / 客服昵称（含 owner）可编辑）
+>  V1.9 = AI 单 IP 每日限额 / 系统默认提示词弹窗 / 客服昵称（含 owner）可编辑；
+>  V1.10 = AI 添加知识库（网站内容读取 + 自动判重 + 每次最多 100 条））
 
 ---
 
@@ -636,6 +637,34 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
 
 ---
 
+## 11.10 AI 添加知识库（2026-12-19 追加、已交付、已部署、已验收）
+
+- 后台「知识库问答 → 知识库条目」工具栏新增 `open-kb-ai-modal`「AI添加知识库」；弹窗
+  `kb-ai-modal`：`kb-ai-prompt`（默认提示词见常量）、`kb-ai-submit`、`kb-ai-result`、`kb-ai-error`。
+  默认提示词 =「我的网站是***，请读取网站信息帮我生成客服用的问答知识库，用于AI机器人给客户解答」，
+  用户把 `***` 替换成网站地址；提交后自动读取网站、生成并写入，结果区显示生成/新增/跳过重复/无效/页数。
+- 共享常量 `lib/kb-ai-shared.ts`（客户端可安全 import）：`AI_KB_MAX_ENTRIES_PER_RUN=100`、
+  `AI_KB_PROMPT_MAX_LEN=4000`、`DEFAULT_AI_KB_PROMPT`。改上限时 UI 文案和接口会一起变。
+- 接口 `POST /api/admin/kb/ai-generate`（`requireAdmin`）请求 `{ siteId, prompt }`，返回
+  `{ result: { generated, created, duplicates, invalid, limited, pages, websiteUrl } }`；
+  **不新增数据库表/迁移**。只要站点已配置 AI API Key 即可调用（不要求「启用 AI 模型回答」为 true）。
+- 网站读取 `lib/website-content.ts`：从提示词中解析第一个 URL（支持 `https://`、`www.`、裸域名，
+  会去掉中文标点和尾随句号）；只允许 http/https；读取首页 + 最多 3 个同域名页面（优先 about/help/faq/
+  product/pricing/contact 等，跳过登录/购物车/后台/文件链接），每页 7s 超时、2MB HTML 上限，提取正文时
+  去掉 script/style/nav/footer 等噪音，单页最多 5000 字、总计最多 18000 字。**这是服务端静态抓取，不执行 JS**，
+  纯前端渲染的站点可能拿不到正文。
+- AI 生成 `lib/kb-ai.ts`：使用站点现有 OpenAI 兼容配置（`getSiteAiConfigRuntime`），但用独立的「知识库编辑」
+  系统提示词，要求输出严格 JSON 数组（`question/answer/keywords/category`），最多 100 条；
+  用户消息带网站正文和已有问题列表，且说明「禁止重复」。`callChatCompletion` 已从 `lib/ai.ts` 导出复用。
+- 判重：问题/答案都做 `NFKC + 小写 + 去空白/标点/符号` 归一化；问题归一化后完全相同、问题长度 ≥8 且互相包含、
+  答案归一化后完全相同都算重复；已有条目 + 本次生成批次内都会判重。重复跳过并计入 `duplicates`；
+  空问题/空答案或写入失败计入 `invalid`。AI 返回 >100 条时只处理前 100 条并令 `limited=true`。
+- 验收（2026-12-19，临时站点 #20 + 本地 mock 网站/AI，已清理）：35 项全过。覆盖网站正文进入 AI 请求、
+  已有问题/答案判重（3 条 → 新增 1、跳过 2）、105 条截断为 100、默认提示词、UI 弹窗提交与列表刷新；
+  生产站点 #1 知识库仍 2 条、会话 72/73 保留。
+
+---
+
 ## 12. 前端页面与 testid
 
 - `/chat`（访客）：`offline-banner` `open-offline-form` `offline-content` `offline-name` `offline-phone`
@@ -645,6 +674,8 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
 - 知识库问答 tab 的 AI 卡片：`ai-config-card` `ai-enabled` `ai-base-url` `ai-model` `ai-api-key` `ai-clear-key`
   `ai-timeout` `ai-system-prompt` `ai-save` `ai-test`；V1.9 新增 `ai-daily-limit`、提示词弹窗
   `ai-prompt-help` / `ai-prompt-modal` / `ai-prompt-textarea` / `ai-prompt-reset` / `ai-prompt-save`。
+- 知识库「AI添加知识库」：`open-kb-ai-modal` / `kb-ai-modal` / `kb-ai-prompt` / `kb-ai-submit` /
+  `kb-ai-result` / `kb-ai-error`；默认提示词含 `***`，验收时要替换成可访问的网站 URL。
 - `/admin`「客服账号」行：`agent-name-<id>` / `edit-agent-name-<id>` / `agent-name-input-<id>` / `agent-name-save-<id>`。
 - `/admin`：tab `channels | sites | agents | canned | triggers | products | kb`，**默认 `channels`**；主内容区已改为
   100% 宽（不再 `max-w-6xl mx-auto`），各列表页的新增表单改为按钮弹出 `AdminModal`

@@ -503,6 +503,23 @@ export const adminEn: Dictionary = {
   '知识库条目': 'Knowledge entries',
   '暂无知识库条目': 'No knowledge entries yet',
   '确定删除知识库条目「{question}」？': 'Delete knowledge entry "{question}"?',
+  'AI添加知识库': 'AI Add to Knowledge Base',
+  'AI 会读取提示词中的网站内容，生成客服问答知识库并自动添加。会自动跳过与现有知识库重复的内容，每次最多添加 {max} 条。':
+    'AI reads the website in the prompt, generates customer-support Q&A entries, and adds them automatically. Existing duplicates are skipped. At most {max} entries per run.',
+  '提示词': 'Prompt',
+  '请把提示词中的 *** 替换成你的网站地址，例如 https://www.example.com。AI 会读取该地址及同域名下的少量页面。':
+    'Replace *** in the prompt with your website URL, e.g. https://www.example.com. AI will read that address and a few pages on the same domain.',
+  'AI 添加完成': 'AI addition complete',
+  'AI 生成 {generated} 条，新增 {created} 条，跳过重复 {duplicates} 条，忽略无效 {invalid} 条':
+    'AI generated {generated}; added {created}; skipped {duplicates} duplicates; ignored {invalid} invalid',
+  '已读取 {pages} 个网站页面': 'Read {pages} website page(s)',
+  'AI 返回超过 {max} 条，已按上限处理。': 'AI returned more than {max} entries; the cap was applied.',
+  'AI 正在读取网站并生成…': 'AI is reading the website and generating…',
+  '开始生成并添加': 'Generate and add',
+  '读取网站和生成可能都需要一些时间，请稍候。':
+    'Reading the website and generating may take a little while. Please wait.',
+  'AI 添加知识库失败': 'Failed to add knowledge via AI',
+  'AI 未新增知识库条目': 'AI did not add any knowledge entries',
 
 
   // ── AI 模型回答（批次 G）────────────────────────────────────

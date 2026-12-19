@@ -270,4 +270,21 @@ export const apiEn: Dictionary = {
   'AI 接口返回 HTTP {status}': 'AI API returned HTTP {status}',
   'AI 接口返回格式不正确': 'Invalid response format from the AI API',
   'AI 接口返回内容为空': 'The AI API returned an empty response',
+
+  // ── 知识库 AI 添加 ─────────────────────────────────────────────
+  '请输入提示词': 'Please enter a prompt',
+  '提示词不能超过 4000 字': 'The prompt cannot exceed 4000 characters',
+  '提示词中请包含网站地址（例如 https://www.example.com）':
+    'The prompt must include a website URL (e.g. https://www.example.com)',
+  '请先在「AI 模型回答」中配置 API Key':
+    'Please configure an API Key in "AI model answers" first',
+  'AI 返回内容格式不正确': 'The AI response format is invalid',
+  '请求超时': 'Request timed out',
+  '网络请求失败': 'Network request failed',
+  '页面没有可读取的内容': 'The page has no readable content',
+  '页面没有可读取的文本': 'The page has no readable text',
+  '不是网页内容': 'Not a web page',
+  '未能读取到网站内容': 'Could not read any website content',
+  '网站地址格式不正确': 'Invalid website URL',
+  '无法读取网站内容：{reason}': 'Unable to read website content: {reason}',
 };

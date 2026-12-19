@@ -32,12 +32,12 @@ export interface AiReplyResult {
   text: string;
 }
 
-interface AiChatMessage {
+export interface AiChatMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
 }
 
-interface AiCallConfig {
+export interface AiCallConfig {
   baseUrl: string;
   model: string;
   apiKey: string;
@@ -143,7 +143,7 @@ function extractErrorDetail(text: string, apiKey: string): string {
   return detail;
 }
 
-async function callChatCompletion(cfg: AiCallConfig, messages: AiChatMessage[]): Promise<string> {
+export async function callChatCompletion(cfg: AiCallConfig, messages: AiChatMessage[]): Promise<string> {
   const apiKey = (cfg.apiKey || '').trim();
   if (!apiKey) throw new Error('请填写 API Key');
   const baseUrl = validateAiBaseUrl(cfg.baseUrl || '');

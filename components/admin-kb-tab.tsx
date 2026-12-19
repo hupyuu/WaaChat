@@ -6,6 +6,11 @@ import { IconSparkles } from '@/components/icons';
 import type { SiteWidgetConfig } from '@/components/widget-appearance-editor';
 import { AdminAiConfigCard } from '@/components/admin-ai-config-card';
 import { AdminModal } from '@/components/admin-modal';
+import {
+  AI_KB_MAX_ENTRIES_PER_RUN,
+  AI_KB_PROMPT_MAX_LEN,
+  DEFAULT_AI_KB_PROMPT,
+} from '@/lib/kb-ai-shared';
 
 interface KbSite {
   id: number;
@@ -25,6 +30,16 @@ interface KbEntry {
   sortOrder: number;
   createdAt: string;
   updatedAt: string;
+}
+
+interface KbAiGenerateResult {
+  generated: number;
+  created: number;
+  duplicates: number;
+  invalid: number;
+  limited: boolean;
+  pages: number;
+  websiteUrl: string;
 }
 
 const DEFAULT_BOT_FALLBACK = '抱歉，我暂时没有找到相关答案。您可以换个说法，或点击「转人工客服」。';
@@ -51,6 +66,12 @@ export function AdminKbTab({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [entryModalOpen, setEntryModalOpen] = useState(false);
+
+  const [aiModalOpen, setAiModalOpen] = useState(false);
+  const [aiPrompt, setAiPrompt] = useState(DEFAULT_AI_KB_PROMPT);
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiError, setAiError] = useState('');
+  const [aiResult, setAiResult] = useState<KbAiGenerateResult | null>(null);
 
   const [editingId, setEditingId] = useState<number | null>(null);
   const [question, setQuestion] = useState('');
@@ -121,6 +142,69 @@ export function AdminKbTab({
   const closeEntryModal = () => {
     setEntryModalOpen(false);
     resetForm();
+  };
+
+  const openAiModal = () => {
+    setAiError('');
+    setAiResult(null);
+    if (!aiPrompt.trim()) setAiPrompt(DEFAULT_AI_KB_PROMPT);
+    setAiModalOpen(true);
+  };
+
+  const closeAiModal = () => {
+    setAiModalOpen(false);
+    setAiError('');
+    setAiResult(null);
+  };
+
+  const runAiGenerate = async () => {
+    if (!selected) {
+      notify(t('请选择站点'));
+      return;
+    }
+    if (aiGenerating) return;
+    const prompt = aiPrompt.trim();
+    if (!prompt) {
+      setAiError(t('请输入提示词'));
+      return;
+    }
+
+    setAiGenerating(true);
+    setAiError('');
+    setAiResult(null);
+    try {
+      const res = await fetch('/api/admin/kb/ai-generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ siteId: selected.id, prompt }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok: boolean;
+        data?: { result: KbAiGenerateResult };
+        error?: string;
+      };
+      if (!json.ok || !json.data?.result) {
+        const message = json.error ? tApi(json.error) : t('AI 添加知识库失败');
+        setAiError(message);
+        notify(message);
+        return;
+      }
+
+      const result = json.data.result;
+      setAiResult(result);
+      try {
+        await refreshEntries();
+      } catch {
+        // 知识库已经写入；列表刷新失败时保留成功结果，用户可手动刷新。
+      }
+      notify(result.created > 0 ? t('AI 添加完成') : t('AI 未新增知识库条目'));
+    } catch {
+      const message = t('AI 添加知识库失败');
+      setAiError(message);
+      notify(message);
+    } finally {
+      setAiGenerating(false);
+    }
   };
 
   const saveBot = async () => {
@@ -232,6 +316,10 @@ export function AdminKbTab({
               onChange={(e) => {
                 setSiteId(e.target.value);
                 resetForm();
+                setAiModalOpen(false);
+                setAiPrompt(DEFAULT_AI_KB_PROMPT);
+                setAiError('');
+                setAiResult(null);
               }}
               data-testid="kb-site-select"
             >
@@ -296,6 +384,103 @@ export function AdminKbTab({
       </div>
 
       {selected && <AdminAiConfigCard siteId={selected.id} notify={notify} />}
+
+      {aiModalOpen && (
+        <AdminModal
+          title={t('AI添加知识库')}
+          onClose={closeAiModal}
+          size="lg"
+          testId="kb-ai-modal"
+        >
+          <div className="space-y-4 text-sm">
+            <p className="text-xs leading-6 text-slate-500">
+              {t(
+                'AI 会读取提示词中的网站内容，生成客服问答知识库并自动添加。会自动跳过与现有知识库重复的内容，每次最多添加 {max} 条。',
+                { max: AI_KB_MAX_ENTRIES_PER_RUN },
+              )}
+            </p>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                {t('提示词')}
+              </label>
+              <textarea
+                rows={5}
+                maxLength={AI_KB_PROMPT_MAX_LEN}
+                className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs leading-6"
+                value={aiPrompt}
+                onChange={(e) => setAiPrompt(e.target.value)}
+                data-testid="kb-ai-prompt"
+              />
+              <p className="text-[11px] text-slate-400 mt-1">
+                {t(
+                  '请把提示词中的 *** 替换成你的网站地址，例如 https://www.example.com。AI 会读取该地址及同域名下的少量页面。',
+                )}
+              </p>
+            </div>
+            {aiError && (
+              <div
+                className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+                data-testid="kb-ai-error"
+              >
+                {aiError}
+              </div>
+            )}
+            {aiResult && (
+              <div
+                className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 space-y-1"
+                data-testid="kb-ai-result"
+              >
+                <div className="font-medium">{t('AI 添加完成')}</div>
+                <div>
+                  {t(
+                    'AI 生成 {generated} 条，新增 {created} 条，跳过重复 {duplicates} 条，忽略无效 {invalid} 条',
+                    {
+                      generated: aiResult.generated,
+                      created: aiResult.created,
+                      duplicates: aiResult.duplicates,
+                      invalid: aiResult.invalid,
+                    },
+                  )}
+                </div>
+                <div className="text-emerald-700/80 break-all">
+                  {t('已读取 {pages} 个网站页面', { pages: aiResult.pages })} ·{' '}
+                  {aiResult.websiteUrl}
+                </div>
+                {aiResult.limited && (
+                  <div className="text-amber-700">
+                    {t('AI 返回超过 {max} 条，已按上限处理。', {
+                      max: AI_KB_MAX_ENTRIES_PER_RUN,
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void runAiGenerate()}
+                disabled={aiGenerating || !selected}
+                className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium disabled:opacity-50"
+                data-testid="kb-ai-submit"
+              >
+                {aiGenerating ? t('AI 正在读取网站并生成…') : t('开始生成并添加')}
+              </button>
+              <button
+                type="button"
+                onClick={closeAiModal}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-xs hover:bg-slate-50"
+              >
+                {t('关闭')}
+              </button>
+              {aiGenerating && (
+                <span className="text-[11px] text-slate-400">
+                  {t('读取网站和生成可能都需要一些时间，请稍候。')}
+                </span>
+              )}
+            </div>
+          </div>
+        </AdminModal>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {entryModalOpen && (
@@ -389,14 +574,25 @@ export function AdminKbTab({
             <h2 className="font-semibold text-slate-900">
               {t('知识库条目')} ({entries.length})
             </h2>
-            <button
-              type="button"
-              onClick={openAddEntry}
-              className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
-              data-testid="open-kb-modal"
-            >
-              + {t('添加知识库条目')}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={openAiModal}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-medium"
+                data-testid="open-kb-ai-modal"
+              >
+                <IconSparkles size={14} />
+                {t('AI添加知识库')}
+              </button>
+              <button
+                type="button"
+                onClick={openAddEntry}
+                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
+                data-testid="open-kb-modal"
+              >
+                + {t('添加知识库条目')}
+              </button>
+            </div>
           </div>
           {loading && <div className="text-xs text-slate-400">{t('加载中…')}</div>}
           {!loading && entries.length === 0 && (
