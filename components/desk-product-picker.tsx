@@ -5,6 +5,7 @@ import { withBase } from '@/lib/base-path';
 import { useI18n } from '@/components/i18n-provider';
 import { IconClose, IconShoppingBag } from '@/components/icons';
 import { formatProductPrice, type RichProductCard } from '@/components/rich-message-card';
+import type { ProductImageRatioOverride } from '@/lib/product-card';
 
 interface DeskProduct {
   id: number;
@@ -16,6 +17,7 @@ interface DeskProduct {
   originalPrice: number | null;
   currency: string;
   imageUrl: string;
+  imageRatio: ProductImageRatioOverride;
   productUrl: string;
   ctaLabel: string;
 }
@@ -88,6 +90,7 @@ export function DeskProductPicker({
         originalPrice: p.originalPrice !== null ? String(p.originalPrice) : undefined,
         currency: p.currency,
         imageUrl: p.imageUrl || undefined,
+        imageRatio: p.imageRatio || undefined,
         productUrl: p.productUrl || undefined,
         ctaLabel: p.ctaLabel || '立即查看',
       });

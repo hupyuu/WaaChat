@@ -11,7 +11,11 @@ import { LanguageSwitcher } from '@/components/language-switcher';
 import { IconBell, IconBellOff, IconLogOut, IconSettings, IconShoppingBag } from '@/components/icons';
 import { ProductCardView, QuickRepliesView, type RichProductCard } from '@/components/rich-message-card';
 import { DeskProductPicker } from '@/components/desk-product-picker';
-import { PRODUCT_CARD_AUTO_MAX_WIDTH, type ProductCardSize } from '@/lib/product-card';
+import {
+  PRODUCT_CARD_AUTO_MAX_WIDTH,
+  type ProductCardSize,
+  type ProductImageRatio,
+} from '@/lib/product-card';
 import { useI18n } from '@/components/i18n-provider';
 import type { TranslateParams } from '@/lib/i18n';
 import {
@@ -37,6 +41,7 @@ interface SiteOption {
   autoTransferSec: number;
   productCardSize?: ProductCardSize;
   productCardWidth?: number;
+  productCardImageRatio?: ProductImageRatio;
 }
 
 interface AgentOption {
@@ -2475,6 +2480,7 @@ function DeskInner() {
   const activeSite = activeConv ? sites.find((s) => s.id === activeConv.siteId) : undefined;
   const productCardSize = activeSite?.productCardSize || 'auto';
   const productCardCustomWidth = activeSite?.productCardWidth;
+  const productCardImageRatio = activeSite?.productCardImageRatio || 'auto';
 
   // Sneak peek：当前会话里访客正在输入的内容（8 秒内有效）
   const activeTyping = selectedId ? typingByConv[selectedId] : undefined;
@@ -3221,6 +3227,7 @@ function DeskInner() {
                                       ? `min(calc(75cqw - 59px), ${PRODUCT_CARD_AUTO_MAX_WIDTH}px)`
                                       : `min(calc(75cqw - 30px), ${PRODUCT_CARD_AUTO_MAX_WIDTH}px)`
                                   }
+                                  defaultImageRatio={productCardImageRatio}
                                 />
                               ) : att.quickReplies && att.quickReplies.length > 0 ? (
                                 <QuickRepliesView options={att.quickReplies} />

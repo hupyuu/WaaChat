@@ -4,9 +4,12 @@ import { normalizeBusinessHours, type BusinessHours } from '../business-hours';
 import {
   DEFAULT_PRODUCT_CARD_SIZE,
   DEFAULT_PRODUCT_CARD_WIDTH,
+  DEFAULT_PRODUCT_IMAGE_RATIO,
   clampProductCardWidth,
   normalizeProductCardSize,
+  normalizeProductImageRatio,
   type ProductCardSize,
+  type ProductImageRatio,
 } from '../product-card';
 
 export interface PreChatField {
@@ -147,6 +150,8 @@ export interface WidgetConfig {
   productCardSize?: ProductCardSize;
   /** 商品卡片自定义宽度（px，仅 productCardSize = custom 时生效） */
   productCardWidth?: number;
+  /** 商品图片默认显示比例：auto 按原图 / 固定比例裁剪填充 */
+  productCardImageRatio?: ProductImageRatio;
 }
 
 export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
@@ -176,6 +181,7 @@ export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
   botFallback: '抱歉，我暂时没有找到相关答案。您可以换个说法，或点击「转人工客服」。',
   productCardSize: DEFAULT_PRODUCT_CARD_SIZE,
   productCardWidth: DEFAULT_PRODUCT_CARD_WIDTH,
+  productCardImageRatio: DEFAULT_PRODUCT_IMAGE_RATIO,
 };
 
 export interface SiteChannelBinding {
@@ -268,6 +274,7 @@ function parseWidgetConfig(raw: WidgetConfig | string | null): WidgetConfig {
         : String(DEFAULT_WIDGET_CONFIG.botFallback ?? ''),
     productCardSize: normalizeProductCardSize(merged.productCardSize),
     productCardWidth: clampProductCardWidth(merged.productCardWidth),
+    productCardImageRatio: normalizeProductImageRatio(merged.productCardImageRatio),
   };
 }
 

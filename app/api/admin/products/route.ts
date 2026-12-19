@@ -27,6 +27,7 @@ export async function POST(req: Request) {
       originalPrice?: number | null;
       currency?: string;
       imageUrl?: string;
+      imageRatio?: string | null;
       productUrl?: string;
       ctaLabel?: string;
       sortOrder?: number;
@@ -40,6 +41,7 @@ export async function POST(req: Request) {
       originalPrice: body.originalPrice,
       currency: body.currency,
       imageUrl: body.imageUrl,
+      imageRatio: body.imageRatio,
       productUrl: body.productUrl,
       ctaLabel: body.ctaLabel,
       sortOrder: body.sortOrder,

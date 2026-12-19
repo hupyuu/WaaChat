@@ -9,7 +9,11 @@ import { BrandLogo } from '@/components/brand-logo';
 import { AgentAvatar } from '@/components/agent-avatar';
 import { IconChevronRight, IconClose, IconHelpCircle, IconPaperclip, IconSend, IconSmile } from '@/components/icons';
 import { ProductCardView, QuickRepliesView, type RichProductCard } from '@/components/rich-message-card';
-import { PRODUCT_CARD_AUTO_MAX_WIDTH, type ProductCardSize } from '@/lib/product-card';
+import {
+  PRODUCT_CARD_AUTO_MAX_WIDTH,
+  type ProductCardSize,
+  type ProductImageRatio,
+} from '@/lib/product-card';
 
 interface Attachment {
   url: string;
@@ -84,6 +88,7 @@ interface SessionData {
       faqs?: Array<{ id: string; question: string; answer: string }>;
       productCardSize?: ProductCardSize;
       productCardWidth?: number;
+      productCardImageRatio?: ProductImageRatio;
     };
     /** V1.5 · 批次 7：营业时间原始配置 + 服务端算好的当前状态 */
     businessHours?: unknown;
@@ -712,6 +717,7 @@ function ChatInner() {
   const primary = session?.site.widgetConfig.primaryColor || '#2563eb';
   const productCardSize = session?.site.widgetConfig.productCardSize || 'auto';
   const productCardCustomWidth = session?.site.widgetConfig.productCardWidth;
+  const productCardImageRatio = session?.site.widgetConfig.productCardImageRatio || 'auto';
   // 消息列外层限宽 82%，减去气泡左右内边距 28px 与边框 2px；按消息滚动区宽度自适应
   const productCardAutoWidth = `min(calc(82cqw - 30px), ${PRODUCT_CARD_AUTO_MAX_WIDTH}px)`;
   const headerStyle = session?.site.widgetConfig.headerStyle || 'gradient';
@@ -1170,6 +1176,7 @@ function ChatInner() {
                         size={productCardSize}
                         customWidth={productCardCustomWidth}
                         autoWidth={productCardAutoWidth}
+                        defaultImageRatio={productCardImageRatio}
                       />
                     ) : att.quickReplies && att.quickReplies.length > 0 ? (
                       <QuickRepliesView

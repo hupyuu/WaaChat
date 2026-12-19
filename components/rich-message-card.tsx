@@ -4,8 +4,11 @@ import { withBase } from '@/lib/base-path';
 import { IconExternalLink } from '@/components/icons';
 import {
   PRODUCT_CARD_AUTO_MAX_WIDTH,
+  PRODUCT_IMAGE_ASPECT_CLASS,
   resolveProductCardWidth,
+  resolveProductImageRatio,
   type ProductCardSize,
+  type ProductImageRatio,
 } from '@/lib/product-card';
 
 export interface RichProductCard {
@@ -17,6 +20,7 @@ export interface RichProductCard {
   originalPrice?: string;
   currency?: string;
   imageUrl?: string;
+  imageRatio?: ProductImageRatio;
   productUrl?: string;
   ctaLabel?: string;
 }
@@ -45,6 +49,7 @@ export function ProductCardView({
   customWidth,
   autoWidth,
   explicitWidth,
+  defaultImageRatio,
   preview = false,
 }: {
   card: RichProductCard;
@@ -57,11 +62,14 @@ export function ProductCardView({
   autoWidth?: string;
   /** 后台预览用：直接指定像素宽度，忽略 size */
   explicitWidth?: number;
+  /** 站点默认图片比例；卡片自带比例优先（单商品覆盖） */
+  defaultImageRatio?: ProductImageRatio;
   /** 仅用于后台预览：按钮渲染为不可点击的样式 */
   preview?: boolean;
 }) {
   const fixedWidth = resolveProductCardWidth(size, customWidth);
   const width = explicitWidth ?? fixedWidth ?? autoWidth ?? `min(80vw, ${PRODUCT_CARD_AUTO_MAX_WIDTH}px)`;
+  const imageRatio = resolveProductImageRatio(card.imageRatio, defaultImageRatio);
   return (
     <div
       className="max-w-full rounded-xl bg-white border border-slate-200/90 overflow-hidden shadow-xs text-slate-800 mt-1"
@@ -69,16 +77,29 @@ export function ProductCardView({
       data-testid="product-card"
       data-product-card-size={size}
     >
-      {card.imageUrl && (
-        <div className="w-full aspect-video bg-slate-100 overflow-hidden">
-          <img
-            src={withBase(card.imageUrl)}
-            alt={card.title}
-            className="w-full h-full object-cover"
-            loading="lazy"
-          />
-        </div>
-      )}
+      {card.imageUrl &&
+        (imageRatio === 'auto' ? (
+          <div className="w-full bg-slate-100 overflow-hidden" data-product-image-ratio="auto">
+            <img
+              src={withBase(card.imageUrl)}
+              alt={card.title}
+              className="block w-full h-auto max-h-[420px] object-contain"
+              loading="lazy"
+            />
+          </div>
+        ) : (
+          <div
+            className={`w-full ${PRODUCT_IMAGE_ASPECT_CLASS[imageRatio]} bg-slate-100 overflow-hidden`}
+            data-product-image-ratio={imageRatio}
+          >
+            <img
+              src={withBase(card.imageUrl)}
+              alt={card.title}
+              className="w-full h-full object-cover"
+              loading="lazy"
+            />
+          </div>
+        ))}
       <div className="p-2.5 space-y-1.5">
         <div className="text-xs font-semibold text-slate-900 leading-snug line-clamp-2">{card.title}</div>
         {card.description && (

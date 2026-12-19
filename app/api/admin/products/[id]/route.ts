@@ -15,6 +15,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       originalPrice?: number | null;
       currency?: string;
       imageUrl?: string;
+      imageRatio?: string | null;
       productUrl?: string;
       ctaLabel?: string;
       sortOrder?: number;

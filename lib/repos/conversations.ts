@@ -2,6 +2,7 @@ import { randomHex } from '../crypto';
 import { execute, query, queryOne } from '../db';
 import { listParticipantsByConversations, type ParticipantRecord } from './participants';
 import { resolveAvatarUrl } from '../avatars';
+import type { ProductImageRatio } from '../product-card';
 
 export type MessageSource = 'web' | 'desk' | 'dingtalk' | 'wecom' | 'telegram' | 'feishu' | 'slack';
 
@@ -29,6 +30,7 @@ export interface ProductCardAttachment {
   originalPrice?: string;
   currency?: string;
   imageUrl?: string;
+  imageRatio?: ProductImageRatio;
   productUrl?: string;
   ctaLabel?: string;
 }

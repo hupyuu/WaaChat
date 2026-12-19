@@ -109,6 +109,12 @@ export const COLUMN_MIGRATIONS: ColumnMigration[] = [
     column: 'daily_limit_per_ip',
     ddl: 'ADD COLUMN `daily_limit_per_ip` INT UNSIGNED NOT NULL DEFAULT 50 AFTER `timeout_sec`',
   },
+  {
+    name: '20261219_product_image_ratio',
+    table: 'lc_products',
+    column: 'image_ratio',
+    ddl: "ADD COLUMN `image_ratio` VARCHAR(16) NOT NULL DEFAULT '' AFTER `image_url`",
+  },
 ];
 
 export const INDEX_MIGRATIONS: IndexMigration[] = [

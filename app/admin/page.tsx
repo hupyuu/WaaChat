@@ -1757,7 +1757,12 @@ window.WaaChat?.trackGoal({ name: 'purchase', orderId: 'ORD-1001', amount: 299, 
         {/* Tab 6: Ecommerce Products */}
         {tab === 'products' && (
           <AdminProductsTab
-            sites={sites.map((s) => ({ id: s.id, name: s.name, siteKey: s.siteKey }))}
+            sites={sites.map((s) => ({
+              id: s.id,
+              name: s.name,
+              siteKey: s.siteKey,
+              productCardImageRatio: s.widgetConfig.productCardImageRatio,
+            }))}
             notify={notify}
             onCountChange={setProductCount}
           />

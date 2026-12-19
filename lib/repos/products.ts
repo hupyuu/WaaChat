@@ -1,4 +1,8 @@
 import { execute, query, queryOne } from '../db';
+import {
+  normalizeProductImageRatioOverride,
+  type ProductImageRatioOverride,
+} from '../product-card';
 
 export interface ProductRecord {
   id: number;
@@ -10,6 +14,7 @@ export interface ProductRecord {
   originalPrice: number | null;
   currency: string;
   imageUrl: string;
+  imageRatio: ProductImageRatioOverride;
   productUrl: string;
   ctaLabel: string;
   sortOrder: number;
@@ -28,6 +33,7 @@ interface ProductRow {
   original_price: string | number | null;
   currency: string;
   image_url: string;
+  image_ratio: string | null;
   product_url: string;
   cta_label: string;
   sort_order: number;
@@ -47,6 +53,7 @@ function mapRow(r: ProductRow): ProductRecord {
     originalPrice: r.original_price !== null && r.original_price !== undefined ? Number(r.original_price) : null,
     currency: r.currency || 'CNY',
     imageUrl: r.image_url || '',
+    imageRatio: normalizeProductImageRatioOverride(r.image_ratio),
     productUrl: r.product_url || '',
     ctaLabel: r.cta_label || '立即查看',
     sortOrder: Number(r.sort_order) || 0,
@@ -93,6 +100,7 @@ export async function createProduct(input: {
   originalPrice?: number | null;
   currency?: string;
   imageUrl?: string;
+  imageRatio?: string | null;
   productUrl?: string;
   ctaLabel?: string;
   sortOrder?: number;
@@ -109,8 +117,8 @@ export async function createProduct(input: {
 
   const res = await execute(
     `INSERT INTO lc_products
-      (site_id, sku, title, description, price, original_price, currency, image_url, product_url, cta_label, sort_order)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (site_id, sku, title, description, price, original_price, currency, image_url, image_ratio, product_url, cta_label, sort_order)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       input.siteId ?? null,
       (input.sku || '').trim().slice(0, 64),
@@ -120,6 +128,7 @@ export async function createProduct(input: {
       orig,
       (input.currency || 'CNY').trim().slice(0, 12) || 'CNY',
       sanitizeProductUrl(input.imageUrl),
+      normalizeProductImageRatioOverride(input.imageRatio),
       sanitizeProductUrl(input.productUrl),
       (input.ctaLabel || '立即查看').trim().slice(0, 40) || '立即查看',
       Number(input.sortOrder ?? 0) || 0,
@@ -141,6 +150,7 @@ export async function updateProduct(
     originalPrice?: number | null;
     currency?: string;
     imageUrl?: string;
+    imageRatio?: string | null;
     productUrl?: string;
     ctaLabel?: string;
     sortOrder?: number;
@@ -189,6 +199,10 @@ export async function updateProduct(
   if (input.imageUrl !== undefined) {
     sets.push('image_url = ?');
     params.push(sanitizeProductUrl(input.imageUrl));
+  }
+  if (input.imageRatio !== undefined) {
+    sets.push('image_ratio = ?');
+    params.push(normalizeProductImageRatioOverride(input.imageRatio));
   }
   if (input.productUrl !== undefined) {
     sets.push('product_url = ?');

@@ -599,7 +599,7 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
 
 ---
 
-## 11.9 电商商品卡片显示尺寸（已交付、已部署、已验收）
+## 11.9 电商商品卡片显示尺寸与图片比例（已交付、已部署、已验收）
 
 - 站点级配置（`widget_config_json`，**不用迁移**）：`widgetConfig.productCardSize = 'auto' | 'small' | 'medium' | 'large' | 'custom'`
   （默认 `auto`），`productCardWidth` 为 custom 宽度（160–440px，默认 280）。常量/归一化在
@@ -607,15 +607,29 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
 - 后台在「接入站点 → 挂件外观」：`wa-product-card-size-<siteKey>`（`auto` / 200 / 240 / 300 / 自定义）、
   `wa-product-card-width-<siteKey>`、预览 `wa-preview-product-card-<siteKey>`；保存仍走
   `PATCH /api/admin/sites/[id]` 的 `widgetConfig`。商品卡片库 tab 顶部有入口提示。
-- `ProductCardView` 新增 `size` / `customWidth` / `autoWidth` / `explicitWidth` / `preview`；
-  图片从固定 `h-32` 改为 `aspect-video`，卡片变大时图片等比变高。聊天窗与工作台都按会话所属站点的配置渲染；
-  desk 的 `/api/desk/conversations` 的 `sites` 已带 `productCardSize` / `productCardWidth`。
+- `ProductCardView` 新增 `size` / `customWidth` / `autoWidth` / `explicitWidth` / `defaultImageRatio` / `preview`；
+  图片容器从固定 `h-32` 改为按图片比例渲染。聊天窗与工作台都按会话所属站点的配置渲染；
+  desk 的 `/api/desk/conversations` 的 `sites` 已带 `productCardSize` / `productCardWidth` / `productCardImageRatio`。
 - 自适应用**容器查询**：给 `/chat` 与 `/desk` 的消息滚动区加 `container-type: inline-size`，
   auto 宽度分别是 chat `min(calc(82cqw - 30px), 340px)`、desk 客服 `min(calc(75cqw - 59px), 340px)`、
   desk 访客 `min(calc(75cqw - 30px), 340px)`（减掉气泡 padding 28px 和边框 2px；desk 客服再减头像+间距 38px）。
   固定宽度仍用 `max-width:100%` 兜底，窄窗自动收缩。
-- 验收实测：自定义 280 在 chat 宽 800 / desk 宽 1600 均为 280；auto 在 chat 800 为 340、392 为 265.19，
-  desk 1600 为 340；自定义 200 在 chat 392 为 200；商品图片高度/宽度为 9/16。测试站点已清理。
+- **图片比例（2026-12-19 追加）**：站点级 `widgetConfig.productCardImageRatio = 'auto' | '1:1' | '4:3' | '3:4' | '16:9'`
+  （默认 `auto`，不用迁移）；单商品 `lc_products.image_ratio VARCHAR(16) NOT NULL DEFAULT ''`（迁移
+  `20261219_product_image_ratio`，空串 = 跟随站点默认）。后台「挂件外观」`wa-product-image-ratio-<siteKey>`；
+  商品库新增表单 `prod-image-ratio`，列表每行 `prod-image-ratio-<id>`，缩略图 `prod-image-<id>` 按生效比例预览。
+- `ProductCardView` 的 `card.imageRatio`（单商品覆盖）优先于 `defaultImageRatio`（站点默认）。`auto` 用
+  `w-full h-auto max-h-[420px] object-contain` 保留原图比例；固定比例用 `aspect-square` / `aspect-[4/3]` /
+  `aspect-[3/4]` / `aspect-video` + `object-cover` 裁剪填充；图片容器带 `data-product-image-ratio`。
+- 工作台商品选择器发送时把 `imageRatio` 透传到 productCard 附件，desk 消息接口按白名单落库。**旧消息没有该字段时
+  回落到站点当前默认**；单商品改比例只影响之后发送的卡片，站点默认改比例会影响未单独覆盖的已有卡片。
+- 卡片宽度验收实测：自定义 280 在 chat 宽 800 / desk 宽 1600 均为 280；auto 在 chat 800 为 340、392 为 265.19，
+  desk 1600 为 340；自定义 200 在 chat 392 为 200。测试站点已清理。
+- 图片比例验收实测（2026-12-19，临时站点 #18 / 商品 #6，300×400 原图，已清理）：站点挂件外观由 4:3
+  保存为 auto；商品库新增表单提供 6 个选项并默认跟随站点，行内下拉由「跟随站点」改为 1:1；chat 宽 800 /
+  desk 宽 1600、卡片宽 280 下，4:3 实际高/宽 0.7500、auto 为 1.3333、1:1 为 1.0000，原图均 300×400。
+  站点默认 4:3→auto 后旧卡片随之变化；新卡片按单品 1:1 渲染，消息附件分别记录未覆盖 / 1:1。
+  生产站点 #1 配置未变、会话 72/73 保留。
 
 ---
 
@@ -633,6 +647,8 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
   验收要先点 `getByRole('button', { name: /接入站点/ })`）；`business-hours-<siteKey>` `bh-enabled-<siteKey>`
   `bh-timezone-<siteKey>` `bh-day-<key>-<siteKey>` `bh-start-<key>-<siteKey>` `bh-end-<key>-<siteKey>`
   `bh-save-<siteKey>`。**新建站点表单不带 `businessHours`**。
+- 商品卡片：`wa-product-card-size-<siteKey>` / `wa-product-card-width-<siteKey>` / `wa-product-image-ratio-<siteKey>` /
+  `wa-preview-product-card-<siteKey>`；商品库 `prod-image-ratio` / `prod-image-ratio-<id>` / `prod-image-<id>`。
 - `/desk`：左侧「工单」入口 + 会话头部「转工单」按钮；`open-tickets` `ticket-row-<ticketNo>`
   `ticket-open-conversation` `ticket-status-select` `ticket-priority-select` `ticket-assignee-select`
   `ticket-note-input` `ticket-note-submit` `ticket-count-all` `ticket-count-open` `convert-to-ticket`。

@@ -392,12 +392,22 @@ export const adminEn: Dictionary = {
   '商品卡片库': 'Product catalog',
   '商品卡片库 ({n})': 'Product catalog ({n})',
   '商品卡片大小': 'Product card size',
-  '商品卡片在聊天窗中的大小可在「接入站点 → 挂件外观」中统一调整。':
-    'Adjust product card size in “Sites → Widget appearance”.',
+  '商品卡片大小和图片默认显示比例可在「接入站点 → 挂件外观」中统一调整；下方可为单个商品单独覆盖图片比例。':
+    'Card size and the default product image ratio can be adjusted in “Sites → Widget appearance”; override the image ratio per product below.',
   '自适应': 'Auto',
   '自定义宽度（px）': 'Custom width (px)',
   '自适应会随聊天窗宽度缩放；固定尺寸过宽时会自动收缩。':
     'Auto scales with the chat window; fixed sizes shrink if they are too wide.',
+  '商品图片比例': 'Product image ratio',
+  '图片显示比例': 'Image display ratio',
+  '跟随站点设置': 'Inherit site setting',
+  '自适应（原图比例）': 'Auto (original ratio)',
+  '自适应按原图比例完整显示；固定比例会裁剪填充。':
+    'Auto shows the full image at its original ratio; fixed ratios crop to fill.',
+  '跟随站点设置时使用挂件外观里的默认比例。':
+    '“Inherit site setting” uses the default ratio in Widget appearance.',
+  '图片比例已更新': 'Image ratio updated',
+  '图片比例更新失败': 'Failed to update image ratio',
   '商品卡片预览': 'Product card preview',
   '示例商品': 'Sample product',
   '新增电商商品卡片': 'Add product card',

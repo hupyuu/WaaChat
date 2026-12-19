@@ -1,6 +1,6 @@
 /**
- * 电商商品卡片显示尺寸（客户端可安全 import，不依赖数据库）。
- * 配置存在站点的 widget_config_json，无需数据库迁移。
+ * 电商商品卡片显示尺寸 / 商品图片比例（客户端可安全 import，不依赖数据库）。
+ * 站点级配置存在 widget_config_json；单商品比例存在 lc_products.image_ratio。
  */
 export type ProductCardSize = 'auto' | 'small' | 'medium' | 'large' | 'custom';
 
@@ -39,4 +39,38 @@ export function resolveProductCardWidth(
   if (mode === 'auto') return null;
   if (mode === 'custom') return clampProductCardWidth(customWidth);
   return PRODUCT_CARD_SIZE_PRESETS[mode];
+}
+
+export type ProductImageRatio = 'auto' | '1:1' | '4:3' | '3:4' | '16:9';
+/** 单商品比例：空串 = 跟随站点默认比例 */
+export type ProductImageRatioOverride = ProductImageRatio | '';
+
+export const PRODUCT_IMAGE_RATIO_VALUES: readonly ProductImageRatio[] = ['auto', '1:1', '4:3', '3:4', '16:9'];
+export const DEFAULT_PRODUCT_IMAGE_RATIO: ProductImageRatio = 'auto';
+
+/** 固定比例对应的 Tailwind aspect class；auto 不套固定框，直接按原图比例显示。 */
+export const PRODUCT_IMAGE_ASPECT_CLASS: Record<Exclude<ProductImageRatio, 'auto'>, string> = {
+  '1:1': 'aspect-square',
+  '4:3': 'aspect-[4/3]',
+  '3:4': 'aspect-[3/4]',
+  '16:9': 'aspect-video',
+};
+
+export function normalizeProductImageRatio(raw: unknown): ProductImageRatio {
+  return raw === '1:1' || raw === '4:3' || raw === '3:4' || raw === '16:9' || raw === 'auto'
+    ? raw
+    : DEFAULT_PRODUCT_IMAGE_RATIO;
+}
+
+export function normalizeProductImageRatioOverride(raw: unknown): ProductImageRatioOverride {
+  if (raw === undefined || raw === null) return '';
+  const s = String(raw).trim();
+  if (!s) return '';
+  return normalizeProductImageRatio(s);
+}
+
+/** 单商品覆盖优先；留空则回落到站点默认比例。 */
+export function resolveProductImageRatio(override: unknown, siteDefault: unknown): ProductImageRatio {
+  const productRatio = normalizeProductImageRatioOverride(override);
+  return productRatio || normalizeProductImageRatio(siteDefault);
 }

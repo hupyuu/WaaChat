@@ -7,9 +7,11 @@ import { ProductCardView } from '@/components/rich-message-card';
 import {
   DEFAULT_PRODUCT_CARD_WIDTH,
   PRODUCT_CARD_AUTO_MAX_WIDTH,
+  PRODUCT_IMAGE_RATIO_VALUES,
   clampProductCardWidth,
   resolveProductCardWidth,
   type ProductCardSize,
+  type ProductImageRatio,
 } from '@/lib/product-card';
 
 export interface SiteWidgetConfig {
@@ -34,6 +36,7 @@ export interface SiteWidgetConfig {
   botFallback?: string;
   productCardSize?: ProductCardSize;
   productCardWidth?: number;
+  productCardImageRatio?: ProductImageRatio;
 }
 
 const COLOR_PRESETS = ['#2563eb', '#4f46e5', '#059669', '#0f172a', '#e11d48', '#d97706'];
@@ -74,6 +77,7 @@ export function WidgetAppearanceEditor({
     brandPoweredBy: site.widgetConfig.brandPoweredBy !== false,
     productCardSize: site.widgetConfig.productCardSize || 'auto',
     productCardWidth: site.widgetConfig.productCardWidth || DEFAULT_PRODUCT_CARD_WIDTH,
+    productCardImageRatio: site.widgetConfig.productCardImageRatio || 'auto',
   }));
 
   const save = async () => {
@@ -92,7 +96,13 @@ export function WidgetAppearanceEditor({
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          widgetConfig: { ...cfg, productCardWidth, productCardSize: cfg.productCardSize || 'auto', displayRules },
+          widgetConfig: {
+            ...cfg,
+            productCardWidth,
+            productCardSize: cfg.productCardSize || 'auto',
+            productCardImageRatio: cfg.productCardImageRatio || 'auto',
+            displayRules,
+          },
         }),
       });
       const j = (await res.json()) as { ok: boolean; error?: string };
@@ -111,6 +121,11 @@ export function WidgetAppearanceEditor({
     cfg.headerStyle === 'solid'
       ? { backgroundColor: cfg.primaryColor }
       : { background: `linear-gradient(135deg, ${cfg.primaryColor} 0%, ${cfg.primaryColor}d9 100%)` };
+
+  const imageRatioOptions = PRODUCT_IMAGE_RATIO_VALUES.map((value) => ({
+    value,
+    label: value === 'auto' ? t('自适应（原图比例）') : value,
+  }));
 
   // 预览按实际尺寸的 2/3 缩放（34/44/54px → 23/29/36px）
   const previewLauncherSize = cfg.launcherSize === 'large' ? 36 : cfg.launcherSize === 'small' ? 23 : 29;
@@ -299,6 +314,27 @@ export function WidgetAppearanceEditor({
               {t('自适应会随聊天窗宽度缩放；固定尺寸过宽时会自动收缩。')}
             </p>
 
+            <div>
+              <label className="block text-[11px] text-slate-500 mb-1">{t('商品图片比例')}</label>
+              <select
+                className="w-full border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
+                value={cfg.productCardImageRatio || 'auto'}
+                onChange={(e) =>
+                  setCfg((p) => ({ ...p, productCardImageRatio: e.target.value as ProductImageRatio }))
+                }
+                data-testid={`wa-product-image-ratio-${site.siteKey}`}
+              >
+                {imageRatioOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <p className="text-[10px] text-slate-400 mt-1">
+                {t('自适应按原图比例完整显示；固定比例会裁剪填充。')}
+              </p>
+            </div>
+
             {cfg.launcherStyle === 'pill' && (
               <div>
                 <label className="block text-[11px] text-slate-500 mb-1">{t('胶囊按钮文字')}</label>
@@ -443,6 +479,7 @@ export function WidgetAppearanceEditor({
                     }}
                     primaryColor={cfg.primaryColor}
                     explicitWidth={previewProductCardWidth}
+                    defaultImageRatio={cfg.productCardImageRatio || 'auto'}
                     preview
                   />
                 </div>

@@ -5,6 +5,12 @@ import { withBase } from '@/lib/base-path';
 import { useI18n } from '@/components/i18n-provider';
 import { IconShoppingBag } from '@/components/icons';
 import { formatProductPrice } from '@/components/rich-message-card';
+import {
+  PRODUCT_IMAGE_ASPECT_CLASS,
+  PRODUCT_IMAGE_RATIO_VALUES,
+  type ProductImageRatio,
+  type ProductImageRatioOverride,
+} from '@/lib/product-card';
 
 export interface AdminProductItem {
   id: number;
@@ -16,6 +22,7 @@ export interface AdminProductItem {
   originalPrice: number | null;
   currency: string;
   imageUrl: string;
+  imageRatio: ProductImageRatioOverride;
   productUrl: string;
   ctaLabel: string;
   isActive: boolean;
@@ -26,7 +33,7 @@ export function AdminProductsTab({
   notify,
   onCountChange,
 }: {
-  sites: Array<{ id: number; name: string; siteKey: string }>;
+  sites: Array<{ id: number; name: string; siteKey: string; productCardImageRatio?: ProductImageRatio }>;
   notify: (msg: string) => void;
   onCountChange?: (n: number) => void;
 }) {
@@ -40,6 +47,7 @@ export function AdminProductsTab({
   const [originalPrice, setOriginalPrice] = useState('');
   const [currency, setCurrency] = useState('CNY');
   const [imageUrl, setImageUrl] = useState('');
+  const [imageRatio, setImageRatio] = useState<ProductImageRatioOverride>('');
   const [productUrl, setProductUrl] = useState('');
   const [ctaLabel, setCtaLabel] = useState('立即查看');
   const [uploading, setUploading] = useState(false);
@@ -90,6 +98,7 @@ export function AdminProductsTab({
         originalPrice: originalPrice.trim() ? Number(originalPrice) : null,
         currency,
         imageUrl,
+        imageRatio,
         productUrl,
         ctaLabel,
       }),
@@ -102,6 +111,7 @@ export function AdminProductsTab({
     setPrice('');
     setOriginalPrice('');
     setImageUrl('');
+    setImageRatio('');
     setProductUrl('');
     notify(t('商品卡片已添加'));
     void load();
@@ -114,10 +124,37 @@ export function AdminProductsTab({
     void load();
   };
 
+  const updateImageRatio = async (p: AdminProductItem, next: ProductImageRatioOverride) => {
+    const r = await fetch(`/api/admin/products/${p.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageRatio: next }),
+    });
+    const j = (await r.json()) as {
+      ok: boolean;
+      data?: { product: AdminProductItem };
+      error?: string;
+    };
+    if (!j.ok || !j.data?.product) {
+      notify(j.error ? tApi(j.error) : t('图片比例更新失败'));
+      return;
+    }
+    setProducts((prev) => prev.map((item) => (item.id === p.id ? j.data!.product : item)));
+    notify(t('图片比例已更新'));
+  };
+
+  const imageRatioOptions: Array<{ value: ProductImageRatioOverride; label: string }> = [
+    { value: '', label: t('跟随站点设置') },
+    ...PRODUCT_IMAGE_RATIO_VALUES.map((value) => ({
+      value,
+      label: value === 'auto' ? t('自适应（原图比例）') : value,
+    })),
+  ];
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6" data-testid="admin-products-tab">
       <div className="lg:col-span-12 rounded-xl border border-blue-100 bg-blue-50/60 px-3.5 py-2.5 text-xs text-slate-600">
-        {t('商品卡片在聊天窗中的大小可在「接入站点 → 挂件外观」中统一调整。')}
+        {t('商品卡片大小和图片默认显示比例可在「接入站点 → 挂件外观」中统一调整；下方可为单个商品单独覆盖图片比例。')}
       </div>
       <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
         <h2 className="font-semibold text-slate-900 mb-4 flex items-center gap-2">
@@ -243,6 +280,25 @@ export function AdminProductsTab({
             </div>
           </div>
 
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{t('图片显示比例')}</label>
+            <select
+              className="w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs bg-white"
+              value={imageRatio}
+              onChange={(e) => setImageRatio(e.target.value as ProductImageRatioOverride)}
+              data-testid="prod-image-ratio"
+            >
+              {imageRatioOptions.map((option) => (
+                <option key={option.value || 'inherit'} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            <p className="text-[11px] text-slate-400 mt-1">
+              {t('跟随站点设置时使用挂件外观里的默认比例。')}
+            </p>
+          </div>
+
           <div className="grid grid-cols-3 gap-2">
             <div className="col-span-2">
               <label className="block text-xs font-medium text-slate-600 mb-1">{t('商品购买 / 详情链接')}</label>
@@ -283,18 +339,40 @@ export function AdminProductsTab({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {products.map((p) => {
             const siteObj = p.siteId ? sites.find((s) => s.id === p.siteId) : null;
+            const effectiveImageRatio = p.imageRatio || siteObj?.productCardImageRatio || 'auto';
             return (
               <div
                 key={p.id}
                 className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs flex flex-col"
               >
-                {p.imageUrl && (
-                  <img
-                    src={withBase(p.imageUrl)}
-                    alt={p.title}
-                    className="w-full h-36 object-cover bg-slate-100"
-                  />
-                )}
+                {p.imageUrl &&
+                  (effectiveImageRatio === 'auto' ? (
+                    <div
+                      className="w-full bg-slate-100 overflow-hidden"
+                      data-product-image-ratio="auto"
+                      data-testid={`prod-image-${p.id}`}
+                    >
+                      <img
+                        src={withBase(p.imageUrl)}
+                        alt={p.title}
+                        className="block w-full h-auto max-h-56 object-contain"
+                        loading="lazy"
+                      />
+                    </div>
+                  ) : (
+                    <div
+                      className={`w-full ${PRODUCT_IMAGE_ASPECT_CLASS[effectiveImageRatio]} bg-slate-100 overflow-hidden`}
+                      data-product-image-ratio={effectiveImageRatio}
+                      data-testid={`prod-image-${p.id}`}
+                    >
+                      <img
+                        src={withBase(p.imageUrl)}
+                        alt={p.title}
+                        className="w-full h-full object-cover"
+                        loading="lazy"
+                      />
+                    </div>
+                  ))}
                 <div className="p-3.5 flex-1 flex flex-col justify-between gap-2">
                   <div>
                     <div className="flex items-start justify-between gap-2">
@@ -315,6 +393,23 @@ export function AdminProductsTab({
                       )}
                       {p.sku && <span className="ml-auto text-[11px] font-mono text-slate-400">{p.sku}</span>}
                     </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px]">
+                    <span className="text-slate-500 shrink-0">{t('图片显示比例')}</span>
+                    <select
+                      className="min-w-0 flex-1 max-w-[150px] border border-slate-200 rounded-lg px-2 py-1 bg-white"
+                      value={p.imageRatio}
+                      onChange={(e) =>
+                        void updateImageRatio(p, e.target.value as ProductImageRatioOverride)
+                      }
+                      data-testid={`prod-image-ratio-${p.id}`}
+                    >
+                      {imageRatioOptions.map((option) => (
+                        <option key={option.value || 'inherit'} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
                     {p.productUrl ? (

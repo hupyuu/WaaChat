@@ -9,6 +9,7 @@ import {
 } from '@/lib/repos/conversations';
 import { isParticipant } from '@/lib/repos/participants';
 import { markTicketReplied } from '@/lib/repos/tickets';
+import { normalizeProductImageRatioOverride } from '@/lib/product-card';
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
@@ -45,6 +46,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
             originalPrice: a.productCard.originalPrice ? String(a.productCard.originalPrice).slice(0, 32) : undefined,
             currency: a.productCard.currency ? String(a.productCard.currency).slice(0, 12) : 'CNY',
             imageUrl: safeUrl(a.productCard.imageUrl) || undefined,
+            imageRatio: normalizeProductImageRatioOverride(a.productCard.imageRatio) || undefined,
             productUrl: safeUrl(a.productCard.productUrl) || undefined,
             ctaLabel: a.productCard.ctaLabel ? String(a.productCard.ctaLabel).trim().slice(0, 40) : '立即查看',
           },

@@ -40,6 +40,7 @@ export async function GET(req: Request) {
         autoTransferSec: s.autoTransferSec,
         productCardSize: s.widgetConfig.productCardSize,
         productCardWidth: s.widgetConfig.productCardWidth,
+        productCardImageRatio: s.widgetConfig.productCardImageRatio,
       })),
       tags,
       agents: agentLoads

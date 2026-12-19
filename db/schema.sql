@@ -294,6 +294,7 @@ CREATE TABLE IF NOT EXISTS lc_products (
   original_price DECIMAL(12,2) NULL,
   currency VARCHAR(12) NOT NULL DEFAULT 'CNY',
   image_url VARCHAR(512) NOT NULL DEFAULT '',
+  image_ratio VARCHAR(16) NOT NULL DEFAULT '',
   product_url VARCHAR(512) NOT NULL DEFAULT '',
   cta_label VARCHAR(40) NOT NULL DEFAULT '立即查看',
   sort_order INT NOT NULL DEFAULT 0,
