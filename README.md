@@ -199,7 +199,7 @@ Rules:
 - Preset avatars are **bundled resources**, so they work out of the box. Regenerate with `node scripts/generate-avatars.mjs`.
 - Display size is per-site under **Sites → Widget appearance** (`agentAvatarSize`, 20–56px). Leave blank for defaults: chat message 26px, chat header 30px, workbench message 30px, workbench top bar 26px.
 
-Bot avatars are configured separately per site in **Knowledge base**; the agent **Show agent avatar** toggle does not hide them (see [Section 8](#8-knowledge-base-qa-and-ai-support)).
+Bot avatars are configured separately per site in **AI Q&A**; the agent **Show agent avatar** toggle does not hide them (see [Section 8](#8-knowledge-base-qa-and-ai-support)).
 
 ---
 
@@ -262,7 +262,7 @@ If none are configured, new conversations are not pushed to DingTalk (the workbe
 
 ## 8. Knowledge Base Q&A and AI Support
 
-Admin → **Knowledge base** maintains per-site knowledge bases and configures the bot / AI model for each site.
+Admin → **AI Q&A** maintains per-site knowledge bases and configures the bot / AI model for each site.
 
 ### Knowledge Base Entries
 
@@ -277,11 +277,11 @@ Admin → **Knowledge base** maintains per-site knowledge bases and configures t
 - New conversations start with the bot; when AI is enabled it answers first, otherwise or when AI cannot answer, knowledge base matching is used.
 - If the bot cannot answer, it sends the fallback message with a **Talk to a human** button; visitors can also send "talk to a human / human agent" to trigger a handoff.
 - After human support ends, the visitor can switch back to the bot; bot messages do not count toward human unread counts and do not trigger IM notifications or offline tickets.
-- Bot avatar: defaults to `public/waabot-128.webp`, with 5 bundled presets (`public/avatars/bot-01..05.webp`) and custom upload. Configure it per site in the Knowledge base tab; it appears on bot messages in the visitor chat and workbench. Display size is also configurable there (`botAvatarSize`, 20–56px); blank uses chat 26px / workbench 30px. Presets can be regenerated with `node scripts/generate-bot-avatars.mjs`.
+- Bot avatar: defaults to `public/waabot-128.webp`, with 5 bundled presets (`public/avatars/bot-01..05.webp`) and custom upload. Configure it per site in the AI Q&A tab; it appears on bot messages in the visitor chat and workbench. Display size is also configurable there (`botAvatarSize`, 20–56px); blank uses chat 26px / workbench 30px. Presets can be regenerated with `node scripts/generate-bot-avatars.mjs`.
 
 ### AI Model Answers (Optional)
 
-- In the AI configuration card under **Knowledge base**, enter an OpenAI-compatible base URL, model name, API key, timeout, per-IP daily request limit, and an optional system prompt.
+- In the AI configuration card under **AI Q&A**, enter an OpenAI-compatible base URL, model name, API key, timeout, per-IP daily request limit, and an optional system prompt.
 - API keys are stored encrypted with AES-256-GCM; the admin API returns only whether a key is configured, never the plaintext.
 - Each AI answer includes the current site's enabled knowledge base (up to 30 entries / 4,000 characters) and the last 12 messages; the connection can be tested in the admin console.
 - If AI is disabled, the call fails, times out, returns empty content, or the per-IP limit is reached, the system automatically falls back to knowledge base matching / fallback replies without affecting chat.

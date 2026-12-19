@@ -478,6 +478,7 @@ export const adminEn: Dictionary = {
 
   // ── 知识库问答机器人（批次 F）──────────────────────────────
   '知识库问答': 'Knowledge base',
+  'AI问答': 'AI Q&A',
   '知识库问答机器人': 'Knowledge base Q&A bot',
   '机器人名称': 'Bot name',
   '机器人头像': 'Bot avatar',

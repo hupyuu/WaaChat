@@ -1035,7 +1035,7 @@ export default function AdminPage() {
               ['canned', t('快捷话术与标签')],
               ['triggers', t('自动问候与触发器 ({n})', { n: triggers.length })],
               ['products', productCount > 0 ? t('商品卡片库 ({n})', { n: productCount }) : t('商品卡片库')],
-              ['kb', t('知识库问答')],
+              ['kb', t('AI问答')],
             ] as const
           ).map(([k, label]) => (
             <button
