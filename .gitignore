@@ -67,3 +67,4 @@ Thumbs.db
 # Internal workspace notes / private deployment helpers
 CLAUDE.md
 scripts/patch-nginx-waachat-root.py
+.apk
