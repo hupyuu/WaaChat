@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { withBase } from '@/lib/base-path';
 import { useI18n } from '@/components/i18n-provider';
 import { IconShoppingBag } from '@/components/icons';
+import { AdminModal } from '@/components/admin-modal';
 import { formatProductPrice } from '@/components/rich-message-card';
 import {
   PRODUCT_IMAGE_ASPECT_CLASS,
@@ -51,6 +52,7 @@ export function AdminProductsTab({
   const [productUrl, setProductUrl] = useState('');
   const [ctaLabel, setCtaLabel] = useState('立即查看');
   const [uploading, setUploading] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
 
   const load = useCallback(async () => {
     const r = await fetch('/api/admin/products');
@@ -113,6 +115,7 @@ export function AdminProductsTab({
     setImageUrl('');
     setImageRatio('');
     setProductUrl('');
+    setAddOpen(false);
     notify(t('商品卡片已添加'));
     void load();
   };
@@ -152,16 +155,32 @@ export function AdminProductsTab({
   ];
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6" data-testid="admin-products-tab">
-      <div className="lg:col-span-12 rounded-xl border border-blue-100 bg-blue-50/60 px-3.5 py-2.5 text-xs text-slate-600">
+    <div className="space-y-4" data-testid="admin-products-tab">
+      <div className="rounded-xl border border-blue-100 bg-blue-50/60 px-3.5 py-2.5 text-xs text-slate-600">
         {t('商品卡片大小和图片默认显示比例可在「接入站点 → 挂件外观」中统一调整；下方可为单个商品单独覆盖图片比例。')}
       </div>
-      <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
-        <h2 className="font-semibold text-slate-900 mb-4 flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-semibold text-slate-900 flex items-center gap-2">
           <IconShoppingBag size={16} className="text-blue-600" />
-          <span>{t('新增电商商品卡片')}</span>
+          <span>{t('商品卡片库 ({n})', { n: products.length })}</span>
         </h2>
-        <form onSubmit={create} className="space-y-3 text-sm">
+        <button
+          type="button"
+          onClick={() => setAddOpen(true)}
+          className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
+          data-testid="open-product-modal"
+        >
+          + {t('添加商品')}
+        </button>
+      </div>
+      {addOpen && (
+        <AdminModal
+          title={t('新增电商商品卡片')}
+          onClose={() => setAddOpen(false)}
+          size="lg"
+          testId="product-modal"
+        >
+          <form onSubmit={create} className="space-y-3 text-sm">
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">{t('适用站点')}</label>
@@ -327,16 +346,17 @@ export function AdminProductsTab({
           >
             {t('添加到商品卡片库')}
           </button>
-        </form>
-      </div>
+          </form>
+        </AdminModal>
+      )}
 
-      <div className="lg:col-span-7 space-y-3">
+      <div className="space-y-3">
         {products.length === 0 && (
           <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-400">
             {t('暂无商品卡片，添加后客服可在工作台一键发送给访客')}
           </div>
         )}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
           {products.map((p) => {
             const siteObj = p.siteId ? sites.find((s) => s.id === p.siteId) : null;
             const effectiveImageRatio = p.imageRatio || siteObj?.productCardImageRatio || 'auto';

@@ -12,6 +12,7 @@ import { WidgetAppearanceEditor, type SiteWidgetConfig } from '@/components/widg
 import { EcommerceConfigEditor } from '@/components/ecommerce-config-editor';
 import { AdminProductsTab } from '@/components/admin-products-tab';
 import { AdminKbTab } from '@/components/admin-kb-tab';
+import { AdminModal } from '@/components/admin-modal';
 
 type Provider = 'dingtalk' | 'wecom' | 'telegram' | 'feishu' | 'slack';
 
@@ -372,6 +373,294 @@ function BusinessHoursEditor({
   );
 }
 
+type SiteDetailTab = 'overview' | 'widget' | 'prechat' | 'hours' | 'embed';
+
+function SiteDetailPanel({
+  site,
+  channels,
+  notify,
+  onSaved,
+  publicBase,
+  revealedSecret,
+  onRevealSecret,
+  toggleChannel,
+  updateRouting,
+}: {
+  site: SiteItem;
+  channels: ChannelItem[];
+  notify: (msg: string) => void;
+  onSaved: () => void;
+  publicBase: string;
+  revealedSecret?: string;
+  onRevealSecret: (secret: string) => void;
+  toggleChannel: (site: SiteItem, channelId: number) => Promise<void>;
+  updateRouting: (
+    site: SiteItem,
+    patch: { routingMode?: SiteItem['routingMode']; autoTransferSec?: number },
+  ) => Promise<void>;
+}) {
+  const { t } = useI18n();
+  const [activeTab, setActiveTab] = useState<SiteDetailTab>('overview');
+  const embedSnippet = `<script src="${publicBase}/widget.js" data-site="${site.siteKey}" data-color="${site.widgetConfig.primaryColor}" defer></script>`;
+  const tabs: Array<[SiteDetailTab, string]> = [
+    ['overview', t('基本信息')],
+    ['widget', t('挂件外观')],
+    ['prechat', t('聊前表单与 FAQ')],
+    ['hours', t('营业时间')],
+    ['embed', t('接入代码')],
+  ];
+
+  const revealSecret = async () => {
+    const r = await fetch(`/api/admin/sites/${site.id}?reveal=1`);
+    const j = (await r.json()) as { ok: boolean; data?: { site: SiteItem } };
+    if (j.ok && j.data?.site.siteSecret) {
+      onRevealSecret(j.data.site.siteSecret);
+      setActiveTab('overview');
+    }
+  };
+
+  const removeSite = async () => {
+    if (!confirm(t('确定删除站点「{name}」？', { name: site.name }))) return;
+    await fetch(`/api/admin/sites/${site.id}`, { method: 'DELETE' });
+    onSaved();
+  };
+
+  return (
+    <div
+      className="bg-white rounded-2xl border border-slate-200 shadow-2xs"
+      data-testid={`site-card-${site.siteKey}`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className="w-3 h-3 rounded-full"
+            style={{ backgroundColor: site.widgetConfig.primaryColor }}
+          />
+          <span className="font-semibold text-slate-900">{site.name}</span>
+          <span className="text-xs font-mono bg-slate-100 px-2 py-0.5 rounded">{site.siteKey}</span>
+          {!site.isActive && (
+            <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
+              {t('已停用')}
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <Link
+            href={`/chat?site=${site.siteKey}`}
+            target="_blank"
+            className="px-2.5 py-1 rounded-lg border border-blue-200 text-blue-600 hover:bg-blue-50"
+          >
+            {t('预览聊天页')}
+          </Link>
+          <button
+            type="button"
+            onClick={() => void revealSecret()}
+            className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
+          >
+            {t('查看密钥')}
+          </button>
+          <button
+            type="button"
+            onClick={() => void removeSite()}
+            className="px-2.5 py-1 rounded-lg text-red-600 hover:bg-red-50"
+          >
+            {t('删除')}
+          </button>
+        </div>
+      </div>
+
+      <div className="border-t border-slate-100 px-4 py-2">
+        <div
+          className="flex flex-wrap gap-1"
+          role="tablist"
+          aria-label={t('站点详情')}
+          data-testid={`site-tabs-${site.siteKey}`}
+        >
+          {tabs.map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === key}
+              onClick={() => setActiveTab(key)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                activeTab === key
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+              data-testid={`site-tab-${site.siteKey}-${key}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="border-t border-slate-100 p-4" role="tabpanel">
+        {activeTab === 'overview' && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-xs text-slate-600 space-y-1">
+              <div>
+                {t('Site Secret（JWT & Webhook 签名）：')}
+                <code className="bg-slate-100 px-1.5 py-0.5 rounded ml-1">
+                  {revealedSecret || site.siteSecretMasked}
+                </code>
+              </div>
+              {site.contextWebhookUrl && (
+                <div>
+                  {t('Context Webhook：')}
+                  <code className="bg-slate-100 px-1.5 py-0.5 rounded">{site.contextWebhookUrl}</code>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <div className="text-xs font-medium text-slate-600 mb-1">
+                {t('已绑定的 IM 通道（点击切换）：')}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {channels.map((ch) => {
+                  const bound = site.channelBindings.some((b) => b.channelId === ch.id);
+                  return (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => void toggleChannel(site, ch.id)}
+                      className={`text-xs px-2.5 py-1 rounded-full border ${
+                        bound
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {bound ? '✓ ' : '+ '}
+                      {ch.name} ({ch.provider})
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="border border-slate-200 rounded-xl p-3 bg-slate-50/60">
+              <div className="text-xs font-medium text-slate-700 mb-2">
+                {t('会话分配策略（V1.5 智能分配）')}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                <div className="sm:col-span-6">
+                  <label className="block text-[11px] text-slate-500 mb-1">
+                    {t('分配方式')}
+                  </label>
+                  <select
+                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white"
+                    value={site.routingMode || 'manual'}
+                    onChange={(e) =>
+                      void updateRouting(site, {
+                        routingMode: e.target.value as SiteItem['routingMode'],
+                      })
+                    }
+                  >
+                    <option value="manual">{t('手动接单（客服自己抢）')}</option>
+                    <option value="round_robin">{t('轮询分配（按上次接单时间）')}</option>
+                    <option value="least_busy">{t('空闲优先（谁最闲给谁）')}</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-4">
+                  <label className="block text-[11px] text-slate-500 mb-1">
+                    {t('无响应自动转接（秒，0=关闭）')}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={86400}
+                    defaultValue={site.autoTransferSec ?? 120}
+                    onBlur={(e) => {
+                      const v = Math.max(0, Number(e.target.value) || 0);
+                      if (v !== (site.autoTransferSec ?? 120)) {
+                        void updateRouting(site, { autoTransferSec: v });
+                      }
+                    }}
+                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white"
+                  />
+                </div>
+                <div className="sm:col-span-2 text-[11px] text-slate-500">
+                  {site.routingMode === 'manual'
+                    ? t('需人工接单')
+                    : t('访客发消息即自动分配')}
+                </div>
+              </div>
+              <div className="text-[11px] text-slate-500 mt-2">
+                {t(
+                  '仅「在线」且未超接待上限的客服参与分配；客服离线或超时未首响的会话会自动转给其他在线客服（最多自动流转 3 次），都不可用时退回队列并给访客显示排队位次。',
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'widget' && (
+          <WidgetAppearanceEditor
+            site={site}
+            notify={notify}
+            onSaved={onSaved}
+            defaultOpen
+          />
+        )}
+
+        {activeTab === 'prechat' && (
+          <EcommerceConfigEditor
+            site={site}
+            notify={notify}
+            onSaved={onSaved}
+            defaultOpen
+          />
+        )}
+
+        {activeTab === 'hours' && (
+          <BusinessHoursEditor site={site} notify={notify} onSaved={onSaved} />
+        )}
+
+        {activeTab === 'embed' && (
+          <div className="space-y-4">
+            <div>
+              <div className="text-xs font-medium text-slate-600 mb-2">
+                {t('悬浮窗嵌入代码')}
+              </div>
+              <div className="bg-slate-900 text-slate-100 rounded-xl p-3 text-[11px] font-mono overflow-x-auto flex items-center justify-between gap-2">
+                <code>{embedSnippet}</code>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(embedSnippet);
+                    notify(t('已复制悬浮窗嵌入代码'));
+                  }}
+                  className="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 text-white shrink-0"
+                >
+                  {t('复制')}
+                </button>
+              </div>
+            </div>
+
+            <details className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-xs">
+              <summary className="cursor-pointer font-medium text-slate-700 select-none">
+                {t('独立站 / 电商 JS SDK 接入示例（同步购物车、浏览商品与成交转化）')}
+              </summary>
+              <pre className="mt-2 bg-slate-900 text-slate-100 rounded-lg p-3 text-[11px] font-mono overflow-x-auto leading-relaxed">
+{`// 1. 商品详情页上报当前浏览商品
+window.WaaChat?.setProduct({ title: '无线耳机 Pro', price: 299, currency: 'CNY', url: location.href });
+
+// 2. 购物车变更时同步到客服工作台右栏
+window.WaaChat?.setCart({ items: [{ title: '无线耳机 Pro', price: 299, qty: 1 }], total: 299, currency: 'CNY' });
+
+// 3. 支付成功页上报转化订单（自动归因近 7 天客服辅助成交）
+window.WaaChat?.trackGoal({ name: 'purchase', orderId: 'ORD-1001', amount: 299, currency: 'CNY' });`}
+              </pre>
+            </details>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function AdminPage() {
   const router = useRouter();
   const { t, tApi, locale } = useI18n();
@@ -391,6 +680,12 @@ export default function AdminPage() {
   const [tags, setTags] = useState<TagItem[]>([]);
   const [triggers, setTriggers] = useState<TriggerItem[]>([]);
   const [toast, setToast] = useState('');
+  const [channelModalOpen, setChannelModalOpen] = useState(false);
+  const [siteModalOpen, setSiteModalOpen] = useState(false);
+  const [agentModalOpen, setAgentModalOpen] = useState(false);
+  const [cannedModalOpen, setCannedModalOpen] = useState(false);
+  const [tagModalOpen, setTagModalOpen] = useState(false);
+  const [triggerModalOpen, setTriggerModalOpen] = useState(false);
 
   // Channel Form
   const [chProvider, setChProvider] = useState<Provider>('dingtalk');
@@ -505,6 +800,16 @@ export default function AdminPage() {
     setTgOnce(true);
   };
 
+  const closeTriggerModal = () => {
+    setTriggerModalOpen(false);
+    resetTriggerForm();
+  };
+
+  const openNewTriggerModal = () => {
+    resetTriggerForm();
+    setTriggerModalOpen(true);
+  };
+
   const saveTrigger = async (e: React.FormEvent) => {
     e.preventDefault();
     const payload = {
@@ -526,7 +831,7 @@ export default function AdminPage() {
     const j = (await res.json()) as { ok: boolean; error?: string };
     if (!j.ok) return notify(j.error ? tApi(j.error) : t('保存失败'));
     notify(tgEditingId ? t('触发器已更新') : t('触发器已创建'));
-    resetTriggerForm();
+    closeTriggerModal();
     void loadAll();
   };
 
@@ -542,6 +847,7 @@ export default function AdminPage() {
   };
 
   const startEditTrigger = (t: TriggerItem) => {
+    setTriggerModalOpen(true);
     setTgEditingId(t.id);
     setTgSiteId(t.siteId);
     setTgName(t.name);
@@ -575,6 +881,7 @@ export default function AdminPage() {
     if (!j.ok) return notify(j.error ? tApi(j.error) : t('创建失败'));
     setChName('');
     setChConfig({});
+    setChannelModalOpen(false);
     notify(t('IM 通道已创建并热加载到连接池'));
     void loadAll();
   };
@@ -609,6 +916,7 @@ export default function AdminPage() {
     setSiteName('');
     setSiteWebhook('');
     setSiteChannelIds([]);
+    setSiteModalOpen(false);
     notify(t('站点已创建'));
     void loadAll();
   };
@@ -717,7 +1025,7 @@ export default function AdminPage() {
         </div>
       )}
 
-      <div className="max-w-6xl mx-auto p-6">
+      <div className="w-full p-6">
         <div className="flex flex-wrap gap-1.5 mb-6 bg-white p-1.5 rounded-xl border border-slate-200/90 shadow-2xs w-fit">
           {(
             [
@@ -746,10 +1054,29 @@ export default function AdminPage() {
 
         {/* Tab 1: IM Channels */}
         {tab === 'channels' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5">
-              <h2 className="font-semibold text-slate-900 mb-4">{t('新增 IM 机器人通道')}</h2>
-              <form onSubmit={createChannel} className="space-y-3 text-sm">
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-base font-semibold text-slate-900">
+                {t('IM 通道池 ({n})', { n: channels.length })}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setChannelModalOpen(true)}
+                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
+                data-testid="open-channel-modal"
+              >
+                + {t('添加 IM 通道')}
+              </button>
+            </div>
+
+            {channelModalOpen && (
+              <AdminModal
+                title={t('新增 IM 机器人通道')}
+                onClose={() => setChannelModalOpen(false)}
+                size="lg"
+                testId="channel-modal"
+              >
+                <form onSubmit={createChannel} className="space-y-3 text-sm">
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">{t('IM 平台')}</label>
                   <select
@@ -813,13 +1140,14 @@ export default function AdminPage() {
                 >
                   {t('保存并热启动通道')}
                 </button>
-              </form>
-            </div>
+                </form>
+              </AdminModal>
+            )}
 
-            <div className="lg:col-span-7 space-y-3">
+            <div className="space-y-3">
               {channels.length === 0 && (
                 <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-400">
-                  {t('暂无 IM 通道，请在左侧添加（支持钉钉、企业微信、Telegram、飞书、Slack）')}
+                  {t('暂无 IM 通道，点击上方按钮添加（支持钉钉、企业微信、Telegram、飞书、Slack）')}
                 </div>
               )}
               {channels.map((ch) => (
@@ -906,10 +1234,29 @@ export default function AdminPage() {
 
         {/* Tab 2: Sites */}
         {tab === 'sites' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5">
-              <h2 className="font-semibold text-slate-900 mb-4">{t('新增接入站点')}</h2>
-              <form onSubmit={createSite} className="space-y-3 text-sm">
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-base font-semibold text-slate-900">
+                {t('接入站点 ({n})', { n: sites.length })}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setSiteModalOpen(true)}
+                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
+                data-testid="open-site-modal"
+              >
+                + {t('添加站点')}
+              </button>
+            </div>
+
+            {siteModalOpen && (
+              <AdminModal
+                title={t('新增接入站点')}
+                onClose={() => setSiteModalOpen(false)}
+                size="lg"
+                testId="site-modal"
+              >
+                <form onSubmit={createSite} className="space-y-3 text-sm">
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">{t('站点标识 (siteKey)')}</label>
                   <input
@@ -1012,178 +1359,60 @@ export default function AdminPage() {
                 >
                   {t('创建站点并生成接入密钥')}
                 </button>
-              </form>
-            </div>
+                </form>
+              </AdminModal>
+            )}
 
-            <div className="lg:col-span-7 space-y-4">
-              {sites.map((s) => {
-                const fullSecret = revealedSecrets[s.id];
-                const embedSnippet = `<script src="${publicBase}/widget.js" data-site="${s.siteKey}" data-color="${s.widgetConfig.primaryColor}" defer></script>`;
-                return (
-                  <div key={s.id} className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="w-3 h-3 rounded-full" style={{ backgroundColor: s.widgetConfig.primaryColor }} />
-                        <span className="font-semibold text-slate-900">{s.name}</span>
-                        <span className="text-xs font-mono bg-slate-100 px-2 py-0.5 rounded">{s.siteKey}</span>
-                      </div>
-                      <div className="flex items-center gap-2 text-xs">
-                        <Link
-                          href={`/chat?site=${s.siteKey}`}
-                          target="_blank"
-                          className="px-2.5 py-1 rounded-lg border border-blue-200 text-blue-600 hover:bg-blue-50"
-                        >
-                          {t('预览聊天页')}
-                        </Link>
-                        <button
-                          onClick={async () => {
-                            const r = await fetch(`/api/admin/sites/${s.id}?reveal=1`);
-                            const j = (await r.json()) as { ok: boolean; data?: { site: SiteItem } };
-                            if (j.ok && j.data?.site.siteSecret) {
-                              setRevealedSecrets((prev) => ({ ...prev, [s.id]: j.data!.site.siteSecret! }));
-                            }
-                          }}
-                          className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
-                        >
-                          {t('查看密钥')}
-                        </button>
-                        <button
-                          onClick={async () => {
-                            if (!confirm(t('确定删除站点「{name}」？', { name: s.name }))) return;
-                            await fetch(`/api/admin/sites/${s.id}`, { method: 'DELETE' });
-                            void loadAll();
-                          }}
-                          className="px-2.5 py-1 rounded-lg text-red-600 hover:bg-red-50"
-                        >
-                          {t('删除')}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="text-xs text-slate-600 space-y-1">
-                      <div>
-                        {t('Site Secret（JWT & Webhook 签名）：')}
-                        <code className="bg-slate-100 px-1.5 py-0.5 rounded ml-1">
-                          {fullSecret || s.siteSecretMasked}
-                        </code>
-                      </div>
-                      {s.contextWebhookUrl && (
-                        <div>
-                          {t('Context Webhook：')}<code className="bg-slate-100 px-1.5 py-0.5 rounded">{s.contextWebhookUrl}</code>
-                        </div>
-                      )}
-                    </div>
-
-                    <div>
-                      <div className="text-xs font-medium text-slate-600 mb-1">{t('已绑定的 IM 通道（点击切换）：')}</div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {channels.map((ch) => {
-                          const bound = s.channelBindings.some((b) => b.channelId === ch.id);
-                          return (
-                            <button
-                              key={ch.id}
-                              onClick={() => void toggleSiteChannel(s, ch.id)}
-                              className={`text-xs px-2.5 py-1 rounded-full border ${
-                                bound
-                                  ? 'bg-blue-600 text-white border-blue-600'
-                                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                              }`}
-                            >
-                              {bound ? '✓ ' : '+ '}
-                              {ch.name} ({ch.provider})
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="border border-slate-200 rounded-xl p-3 bg-slate-50/60">
-                      <div className="text-xs font-medium text-slate-700 mb-2">{t('会话分配策略（V1.5 智能分配）')}</div>
-                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-                        <div className="sm:col-span-6">
-                          <label className="block text-[11px] text-slate-500 mb-1">{t('分配方式')}</label>
-                          <select
-                            className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white"
-                            value={s.routingMode || 'manual'}
-                            onChange={(e) =>
-                              void updateSiteRouting(s, { routingMode: e.target.value as SiteItem['routingMode'] })
-                            }
-                          >
-                            <option value="manual">{t('手动接单（客服自己抢）')}</option>
-                            <option value="round_robin">{t('轮询分配（按上次接单时间）')}</option>
-                            <option value="least_busy">{t('空闲优先（谁最闲给谁）')}</option>
-                          </select>
-                        </div>
-                        <div className="sm:col-span-4">
-                          <label className="block text-[11px] text-slate-500 mb-1">{t('无响应自动转接（秒，0=关闭）')}</label>
-                          <input
-                            type="number"
-                            min={0}
-                            max={86400}
-                            defaultValue={s.autoTransferSec ?? 120}
-                            onBlur={(e) => {
-                              const v = Math.max(0, Number(e.target.value) || 0);
-                              if (v !== (s.autoTransferSec ?? 120)) void updateSiteRouting(s, { autoTransferSec: v });
-                            }}
-                            className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white"
-                          />
-                        </div>
-                        <div className="sm:col-span-2 text-[11px] text-slate-500">
-                          {s.routingMode === 'manual' ? t('需人工接单') : t('访客发消息即自动分配')}
-                        </div>
-                      </div>
-                      <div className="text-[11px] text-slate-500 mt-2">
-                        {t('仅「在线」且未超接待上限的客服参与分配；客服离线或超时未首响的会话会自动转给其他在线客服（最多自动流转 3 次），都不可用时退回队列并给访客显示排队位次。')}
-                      </div>
-                    </div>
-
-                    <WidgetAppearanceEditor site={s} notify={notify} onSaved={() => void loadAll()} />
-
-                    <EcommerceConfigEditor site={s} notify={notify} onSaved={() => void loadAll()} />
-
-                    <BusinessHoursEditor site={s} notify={notify} onSaved={() => void loadAll()} />
-
-                    <div className="bg-slate-900 text-slate-100 rounded-xl p-3 text-[11px] font-mono overflow-x-auto flex items-center justify-between gap-2">
-                      <code>{embedSnippet}</code>
-                      <button
-                        onClick={() => {
-                          void navigator.clipboard.writeText(embedSnippet);
-                          notify(t('已复制悬浮窗嵌入代码'));
-                        }}
-                        className="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 text-white shrink-0"
-                      >
-                        {t('复制')}
-                      </button>
-                    </div>
-
-                    <details className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-xs">
-                      <summary className="cursor-pointer font-medium text-slate-700 select-none">
-                        {t('独立站 / 电商 JS SDK 接入示例（同步购物车、浏览商品与成交转化）')}
-                      </summary>
-                      <pre className="mt-2 bg-slate-900 text-slate-100 rounded-lg p-3 text-[11px] font-mono overflow-x-auto leading-relaxed">
-{`// 1. 商品详情页上报当前浏览商品
-window.WaaChat?.setProduct({ title: '无线耳机 Pro', price: 299, currency: 'CNY', url: location.href });
-
-// 2. 购物车变更时同步到客服工作台右栏
-window.WaaChat?.setCart({ items: [{ title: '无线耳机 Pro', price: 299, qty: 1 }], total: 299, currency: 'CNY' });
-
-// 3. 支付成功页上报转化订单（自动归因近 7 天客服辅助成交）
-window.WaaChat?.trackGoal({ name: 'purchase', orderId: 'ORD-1001', amount: 299, currency: 'CNY' });`}
-                      </pre>
-                    </details>
-                  </div>
-                );
-              })}
+            <div className="space-y-4">
+              {sites.length === 0 && (
+                <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-400">
+                  {t('暂无接入站点，点击上方按钮添加站点。')}
+                </div>
+              )}
+              {sites.map((s) => (
+                <SiteDetailPanel
+                  key={s.id}
+                  site={s}
+                  channels={channels}
+                  notify={notify}
+                  onSaved={() => void loadAll()}
+                  publicBase={publicBase}
+                  revealedSecret={revealedSecrets[s.id]}
+                  onRevealSecret={(secret) =>
+                    setRevealedSecrets((prev) => ({ ...prev, [s.id]: secret }))
+                  }
+                  toggleChannel={toggleSiteChannel}
+                  updateRouting={updateSiteRouting}
+                />
+              ))}
             </div>
           </div>
         )}
 
         {/* Tab 3: Agents */}
         {tab === 'agents' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5">
-              <h2 className="font-semibold text-slate-900 mb-4">{t('新增客服 / 管理员')}</h2>
-              <form
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-base font-semibold text-slate-900">
+                {t('客服账号 ({n})', { n: agents.length })}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setAgentModalOpen(true)}
+                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
+                data-testid="open-agent-modal"
+              >
+                + {t('添加客服')}
+              </button>
+            </div>
+
+            {agentModalOpen && (
+              <AdminModal
+                title={t('新增客服 / 管理员')}
+                onClose={() => setAgentModalOpen(false)}
+                testId="agent-modal"
+              >
+                <form
                 onSubmit={async (e) => {
                   e.preventDefault();
                   const r = await fetch('/api/admin/agents', {
@@ -1202,6 +1431,7 @@ window.WaaChat?.trackGoal({ name: 'purchase', orderId: 'ORD-1001', amount: 299, 
                   setAgUser('');
                   setAgName('');
                   setAgPass('');
+                  setAgentModalOpen(false);
                   notify(t('客服账号已创建'));
                   void loadAll();
                 }}
@@ -1252,9 +1482,10 @@ window.WaaChat?.trackGoal({ name: 'purchase', orderId: 'ORD-1001', amount: 299, 
                 <button type="submit" className="w-full py-2.5 rounded-xl bg-blue-600 text-white font-medium text-sm">
                   {t('创建账号')}
                 </button>
-              </form>
-            </div>
-            <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
+                </form>
+              </AdminModal>
+            )}
+            <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
               {agents.map((a) => (
                 <div key={a.id} className="p-4 flex items-start justify-between text-sm gap-3">
                   <div className="flex items-start gap-3 min-w-0">
@@ -1443,10 +1674,26 @@ window.WaaChat?.trackGoal({ name: 'purchase', orderId: 'ORD-1001', amount: 299, 
 
         {/* Tab 4: Canned Responses & Tags */}
         {tab === 'canned' && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="space-y-6">
             <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-              <h2 className="font-semibold text-slate-900">{t('快捷话术（工作台输入 / 触发）')}</h2>
-              <form
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-semibold text-slate-900">{t('快捷话术（工作台输入 / 触发）')}</h2>
+                <button
+                  type="button"
+                  onClick={() => setCannedModalOpen(true)}
+                  className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
+                  data-testid="open-canned-modal"
+                >
+                  + {t('添加快捷话术')}
+                </button>
+              </div>
+              {cannedModalOpen && (
+                <AdminModal
+                  title={t('添加快捷话术')}
+                  onClose={() => setCannedModalOpen(false)}
+                  testId="canned-modal"
+                >
+                  <form
                 onSubmit={async (e) => {
                   e.preventDefault();
                   await fetch('/api/admin/canned-responses', {
@@ -1457,6 +1704,7 @@ window.WaaChat?.trackGoal({ name: 'purchase', orderId: 'ORD-1001', amount: 299, 
                   setCrShortcut('');
                   setCrTitle('');
                   setCrContent('');
+                  setCannedModalOpen(false);
                   notify(t('快捷话术已添加'));
                   void loadAll();
                 }}
@@ -1489,7 +1737,9 @@ window.WaaChat?.trackGoal({ name: 'purchase', orderId: 'ORD-1001', amount: 299, 
                 <button type="submit" className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs">
                   {t('添加话术')}
                 </button>
-              </form>
+                  </form>
+                </AdminModal>
+              )}
               <div className="divide-y divide-slate-100">
                 {canned.map((c) => (
                   <div key={c.id} className="py-2.5 flex items-start justify-between gap-2 text-xs">
@@ -1514,8 +1764,25 @@ window.WaaChat?.trackGoal({ name: 'purchase', orderId: 'ORD-1001', amount: 299, 
             </div>
 
             <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-              <h2 className="font-semibold text-slate-900">{t('会话标签')}</h2>
-              <form
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-semibold text-slate-900">{t('会话标签')}</h2>
+                <button
+                  type="button"
+                  onClick={() => setTagModalOpen(true)}
+                  className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
+                  data-testid="open-tag-modal"
+                >
+                  + {t('添加标签')}
+                </button>
+              </div>
+              {tagModalOpen && (
+                <AdminModal
+                  title={t('添加标签')}
+                  onClose={() => setTagModalOpen(false)}
+                  size="sm"
+                  testId="tag-modal"
+                >
+                  <form
                 onSubmit={async (e) => {
                   e.preventDefault();
                   await fetch('/api/admin/tags', {
@@ -1524,6 +1791,7 @@ window.WaaChat?.trackGoal({ name: 'purchase', orderId: 'ORD-1001', amount: 299, 
                     body: JSON.stringify({ name: tagName, color: tagColor }),
                   });
                   setTagName('');
+                  setTagModalOpen(false);
                   notify(t('标签已添加'));
                   void loadAll();
                 }}
@@ -1545,7 +1813,9 @@ window.WaaChat?.trackGoal({ name: 'purchase', orderId: 'ORD-1001', amount: 299, 
                 <button type="submit" className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs">
                   {t('添加')}
                 </button>
-              </form>
+                  </form>
+                </AdminModal>
+              )}
               <div className="flex flex-wrap gap-2">
                 {tags.map((t) => (
                   <span
@@ -1572,15 +1842,36 @@ window.WaaChat?.trackGoal({ name: 'purchase', orderId: 'ORD-1001', amount: 299, 
 
         {/* Tab 5: 自动问候与触发器 */}
         {tab === 'triggers' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5">
-              <h2 className="font-semibold text-slate-900 mb-1">
-                {tgEditingId ? t('编辑触发器 #{id}', { id: tgEditingId }) : t('新增自动问候 / 触发器')}
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-base font-semibold text-slate-900">
+                {t('自动问候与触发器 ({n})', { n: triggers.length })}
               </h2>
-              <p className="text-xs text-slate-500 mb-4">
-                {t('访客已有进行中的会话时不再打扰；同一条规则默认每个访客只展示一次。')}
-              </p>
-              <form onSubmit={saveTrigger} className="space-y-3 text-sm">
+              <button
+                type="button"
+                onClick={openNewTriggerModal}
+                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
+                data-testid="open-trigger-modal"
+              >
+                + {t('添加触发器')}
+              </button>
+            </div>
+
+            {triggerModalOpen && (
+              <AdminModal
+                title={
+                  tgEditingId
+                    ? t('编辑触发器 #{id}', { id: tgEditingId })
+                    : t('新增自动问候 / 触发器')
+                }
+                onClose={closeTriggerModal}
+                size="lg"
+                testId="trigger-modal"
+              >
+                <p className="text-xs text-slate-500 mb-4">
+                  {t('访客已有进行中的会话时不再打扰；同一条规则默认每个访客只展示一次。')}
+                </p>
+                <form onSubmit={saveTrigger} className="space-y-3 text-sm">
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">{t('所属站点')}</label>
                   <select
@@ -1683,20 +1974,21 @@ window.WaaChat?.trackGoal({ name: 'purchase', orderId: 'ORD-1001', amount: 299, 
                   {tgEditingId && (
                     <button
                       type="button"
-                      onClick={resetTriggerForm}
+                      onClick={closeTriggerModal}
                       className="px-4 py-2 rounded-lg bg-white border border-slate-200 text-slate-600 text-sm"
                     >
                       {t('取消编辑')}
                     </button>
                   )}
                 </div>
-              </form>
-            </div>
+                </form>
+              </AdminModal>
+            )}
 
-            <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5">
               <h2 className="font-semibold text-slate-900 mb-4">{t('已配置的触发器')}</h2>
               {triggers.length === 0 && (
-                <p className="text-sm text-slate-400">{t('还没有触发器，左侧可以创建第一条自动问候。')}</p>
+                <p className="text-sm text-slate-400">{t('还没有触发器，点击上方按钮创建第一条自动问候。')}</p>
               )}
               <div className="divide-y divide-slate-100">
                 {triggers.map((t) => (
@@ -1738,7 +2030,7 @@ window.WaaChat?.trackGoal({ name: 'purchase', orderId: 'ORD-1001', amount: 299, 
                       <button
                         onClick={async () => {
                           await fetch(`/api/admin/triggers/${t.id}`, { method: 'DELETE' });
-                          if (tgEditingId === t.id) resetTriggerForm();
+                          if (tgEditingId === t.id) closeTriggerModal();
                           notify(translate('触发器已删除'));
                           void loadAll();
                         }}

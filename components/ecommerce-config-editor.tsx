@@ -37,6 +37,7 @@ export function EcommerceConfigEditor({
   site,
   notify,
   onSaved,
+  defaultOpen = false,
 }: {
   site: {
     id: number;
@@ -51,9 +52,10 @@ export function EcommerceConfigEditor({
   };
   notify: (msg: string) => void;
   onSaved: () => void;
+  defaultOpen?: boolean;
 }) {
   const { t, tApi } = useI18n();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [saving, setSaving] = useState(false);
 
   const [requirePreChat, setRequirePreChat] = useState(Boolean(site.widgetConfig.requirePreChatForm));

@@ -144,7 +144,7 @@ WaaChat 必须能被**独立部署 / 独立迁移 / 开源**。因此：
 ├── app/
 │   ├── chat/page.tsx            # 访客聊天窗（iframe 内）
 │   ├── desk/page.tsx            # 客服工作台（3400+ 行，单文件）
-│   ├── admin/page.tsx           # 管理后台（tab: channels | sites | agents | canned | triggers）
+│   ├── admin/page.tsx           # 管理后台（tab: channels | sites | agents | canned | triggers | products | kb）
 │   ├── admin/reports/page.tsx   # 报表
 │   ├── login / setup / page.tsx
 │   ├── layout.tsx               # fetch/EventSource basePath 兜底
@@ -604,7 +604,7 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
 - 站点级配置（`widget_config_json`，**不用迁移**）：`widgetConfig.productCardSize = 'auto' | 'small' | 'medium' | 'large' | 'custom'`
   （默认 `auto`），`productCardWidth` 为 custom 宽度（160–440px，默认 280）。常量/归一化在
   `lib/product-card.ts`（客户端可安全 import），`lib/repos/sites.ts` 的 `parseWidgetConfig` 兜底归一化。
-- 后台在「接入站点 → 挂件外观」：`wa-product-card-size-<siteKey>`（`auto` / 200 / 240 / 300 / 自定义）、
+- 后台在「接入站点 → 站点详情 → 挂件外观」标签：`wa-product-card-size-<siteKey>`（`auto` / 160 / 200 / 240 / 自定义）、
   `wa-product-card-width-<siteKey>`、预览 `wa-preview-product-card-<siteKey>`；保存仍走
   `PATCH /api/admin/sites/[id]` 的 `widgetConfig`。商品卡片库 tab 顶部有入口提示。
 - `ProductCardView` 新增 `size` / `customWidth` / `autoWidth` / `explicitWidth` / `defaultImageRatio` / `preview`；
@@ -625,6 +625,9 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
   回落到站点当前默认**；单商品改比例只影响之后发送的卡片，站点默认改比例会影响未单独覆盖的已有卡片。
 - 卡片宽度验收实测：自定义 280 在 chat 宽 800 / desk 宽 1600 均为 280；auto 在 chat 800 为 340、392 为 265.19，
   desk 1600 为 340；自定义 200 在 chat 392 为 200。测试站点已清理。
+- **卡片尺寸预设调整（2026-12-19 追加）**：固定预设 small/medium/large 由 200/240/300 改为 **160/200/240px**，
+  后台下拉显示「小号 (160px) / 中号 (200px) / 大号 (240px)」；auto（340px）与 custom（160–440，默认 280）不变。
+  线上临时站点 #19 实测 chat 宽 800 下三档实际宽度 160/200/240px，已清理；生产站点 #1 配置未变、会话 72/73 保留。
 - 图片比例验收实测（2026-12-19，临时站点 #18 / 商品 #6，300×400 原图，已清理）：站点挂件外观由 4:3
   保存为 auto；商品库新增表单提供 6 个选项并默认跟随站点，行内下拉由「跟随站点」改为 1:1；chat 宽 800 /
   desk 宽 1600、卡片宽 280 下，4:3 实际高/宽 0.7500、auto 为 1.3333、1:1 为 1.0000，原图均 300×400。
@@ -643,10 +646,18 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
   `ai-timeout` `ai-system-prompt` `ai-save` `ai-test`；V1.9 新增 `ai-daily-limit`、提示词弹窗
   `ai-prompt-help` / `ai-prompt-modal` / `ai-prompt-textarea` / `ai-prompt-reset` / `ai-prompt-save`。
 - `/admin`「客服账号」行：`agent-name-<id>` / `edit-agent-name-<id>` / `agent-name-input-<id>` / `agent-name-save-<id>`。
-- `/admin`：tab `channels | sites | agents | canned | triggers | products | kb`，**默认 `channels`**（营业时间编辑器在「接入站点」里，
-  验收要先点 `getByRole('button', { name: /接入站点/ })`）；`business-hours-<siteKey>` `bh-enabled-<siteKey>`
-  `bh-timezone-<siteKey>` `bh-day-<key>-<siteKey>` `bh-start-<key>-<siteKey>` `bh-end-<key>-<siteKey>`
-  `bh-save-<siteKey>`。**新建站点表单不带 `businessHours`**。
+- `/admin`：tab `channels | sites | agents | canned | triggers | products | kb`，**默认 `channels`**；主内容区已改为
+  100% 宽（不再 `max-w-6xl mx-auto`），各列表页的新增表单改为按钮弹出 `AdminModal`
+  （`components/admin-modal.tsx`，支持 Esc / 点击遮罩关闭）。营业时间编辑器在「接入站点 → 营业时间」标签里，
+  验收先点 `getByRole('button', { name: /接入站点/ })`，再点 `site-tab-<siteKey>-hours`；`business-hours-<siteKey>`
+  `bh-enabled-<siteKey>` `bh-timezone-<siteKey>` `bh-day-<key>-<siteKey>` `bh-start-<key>-<siteKey>`
+  `bh-end-<key>-<siteKey>` `bh-save-<siteKey>`。**新建站点表单不带 `businessHours`**。
+- 站点详情标签：`site-tabs-<siteKey>` / `site-tab-<siteKey>-overview|widget|prechat|hours|embed`；`基本信息` 含密钥、
+  通道绑定与分配策略，`挂件外观` / `聊前表单与 FAQ` 默认展开编辑器，`营业时间`、`接入代码`（嵌入代码 + SDK 示例）。
+  添加弹窗 testid：`open-channel-modal` / `channel-modal`、`open-site-modal` / `site-modal`、`open-agent-modal` /
+  `agent-modal`、`open-canned-modal` / `canned-modal`、`open-tag-modal` / `tag-modal`、`open-trigger-modal` /
+  `trigger-modal`、`open-product-modal` / `product-modal`、`open-kb-modal` / `kb-modal`。商品库 / KB 的新增、编辑表单
+  现在都在弹窗里，验收脚本要先点对应 open 按钮。
 - 商品卡片：`wa-product-card-size-<siteKey>` / `wa-product-card-width-<siteKey>` / `wa-product-image-ratio-<siteKey>` /
   `wa-preview-product-card-<siteKey>`；商品库 `prod-image-ratio` / `prod-image-ratio-<id>` / `prod-image-<id>`。
 - `/desk`：左侧「工单」入口 + 会话头部「转工单」按钮；`open-tickets` `ticket-row-<ticketNo>`

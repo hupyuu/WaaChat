@@ -5,9 +5,9 @@
 export type ProductCardSize = 'auto' | 'small' | 'medium' | 'large' | 'custom';
 
 export const PRODUCT_CARD_SIZE_PRESETS = {
-  small: 200,
-  medium: 240,
-  large: 300,
+  small: 160,
+  medium: 200,
+  large: 240,
 } as const;
 
 export const PRODUCT_CARD_AUTO_MAX_WIDTH = 340;

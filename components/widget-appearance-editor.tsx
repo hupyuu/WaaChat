@@ -7,6 +7,7 @@ import { ProductCardView } from '@/components/rich-message-card';
 import {
   DEFAULT_PRODUCT_CARD_WIDTH,
   PRODUCT_CARD_AUTO_MAX_WIDTH,
+  PRODUCT_CARD_SIZE_PRESETS,
   PRODUCT_IMAGE_RATIO_VALUES,
   clampProductCardWidth,
   resolveProductCardWidth,
@@ -51,13 +52,15 @@ export function WidgetAppearanceEditor({
   site,
   notify,
   onSaved,
+  defaultOpen = false,
 }: {
   site: { id: number; siteKey: string; widgetConfig: SiteWidgetConfig };
   notify: (msg: string) => void;
   onSaved: () => void;
+  defaultOpen?: boolean;
 }) {
   const { t, tApi } = useI18n();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [saving, setSaving] = useState(false);
   const [displayMode, setDisplayMode] = useState<'all' | 'include' | 'exclude'>(
     site.widgetConfig.displayRules?.mode || 'all',
@@ -282,9 +285,9 @@ export function WidgetAppearanceEditor({
                   data-testid={`wa-product-card-size-${site.siteKey}`}
                 >
                   <option value="auto">{t('自适应')}</option>
-                  <option value="small">{t('小号')} (200px)</option>
-                  <option value="medium">{t('标准')} (240px)</option>
-                  <option value="large">{t('大号')} (300px)</option>
+                  <option value="small">{t('小号')} ({PRODUCT_CARD_SIZE_PRESETS.small}px)</option>
+                  <option value="medium">{t('中号')} ({PRODUCT_CARD_SIZE_PRESETS.medium}px)</option>
+                  <option value="large">{t('大号')} ({PRODUCT_CARD_SIZE_PRESETS.large}px)</option>
                   <option value="custom">{t('自定义')}</option>
                 </select>
               </div>

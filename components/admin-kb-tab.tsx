@@ -5,6 +5,7 @@ import { useI18n } from '@/components/i18n-provider';
 import { IconSparkles } from '@/components/icons';
 import type { SiteWidgetConfig } from '@/components/widget-appearance-editor';
 import { AdminAiConfigCard } from '@/components/admin-ai-config-card';
+import { AdminModal } from '@/components/admin-modal';
 
 interface KbSite {
   id: number;
@@ -49,6 +50,7 @@ export function AdminKbTab({
   const [entries, setEntries] = useState<KbEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [entryModalOpen, setEntryModalOpen] = useState(false);
 
   const [editingId, setEditingId] = useState<number | null>(null);
   const [question, setQuestion] = useState('');
@@ -111,6 +113,16 @@ export function AdminKbTab({
     setCategory('');
   };
 
+  const openAddEntry = () => {
+    resetForm();
+    setEntryModalOpen(true);
+  };
+
+  const closeEntryModal = () => {
+    setEntryModalOpen(false);
+    resetForm();
+  };
+
   const saveBot = async () => {
     if (!selected) return;
     setBotSaving(true);
@@ -162,6 +174,7 @@ export function AdminKbTab({
       }
       notify(editingId ? t('知识库条目已更新') : t('知识库条目已添加'));
       resetForm();
+      setEntryModalOpen(false);
       await refreshEntries();
     } finally {
       setSaving(false);
@@ -169,6 +182,7 @@ export function AdminKbTab({
   };
 
   const startEdit = (e: KbEntry) => {
+    setEntryModalOpen(true);
     setEditingId(e.id);
     setQuestion(e.question);
     setAnswer(e.answer);
@@ -198,7 +212,7 @@ export function AdminKbTab({
       notify(json.error ? tApi(json.error) : t('删除失败'));
       return;
     }
-    if (editingId === e.id) resetForm();
+    if (editingId === e.id) closeEntryModal();
     await refreshEntries();
   };
 
@@ -284,11 +298,14 @@ export function AdminKbTab({
       {selected && <AdminAiConfigCard siteId={selected.id} notify={notify} />}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5">
-          <h2 className="font-semibold text-slate-900 mb-3">
-            {editingId ? t('编辑知识库条目') : t('新增知识库条目')}
-          </h2>
-          <form onSubmit={(e) => void saveEntry(e)} className="space-y-3 text-sm">
+        {entryModalOpen && (
+          <AdminModal
+            title={editingId ? t('编辑知识库条目') : t('新增知识库条目')}
+            onClose={closeEntryModal}
+            size="lg"
+            testId="kb-modal"
+          >
+            <form onSubmit={(e) => void saveEntry(e)} className="space-y-3 text-sm">
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">
                 {t('问题（访客问法）')}
@@ -355,7 +372,7 @@ export function AdminKbTab({
               {editingId && (
                 <button
                   type="button"
-                  onClick={resetForm}
+                  onClick={closeEntryModal}
                   className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-xs hover:bg-slate-50"
                   data-testid="kb-cancel-edit"
                 >
@@ -363,13 +380,24 @@ export function AdminKbTab({
                 </button>
               )}
             </div>
-          </form>
-        </div>
+            </form>
+          </AdminModal>
+        )}
 
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5">
-          <h2 className="font-semibold text-slate-900 mb-3">
-            {t('知识库条目')} ({entries.length})
-          </h2>
+        <div className="lg:col-span-12 bg-white rounded-2xl border border-slate-200 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+            <h2 className="font-semibold text-slate-900">
+              {t('知识库条目')} ({entries.length})
+            </h2>
+            <button
+              type="button"
+              onClick={openAddEntry}
+              className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
+              data-testid="open-kb-modal"
+            >
+              + {t('添加知识库条目')}
+            </button>
+          </div>
           {loading && <div className="text-xs text-slate-400">{t('加载中…')}</div>}
           {!loading && entries.length === 0 && (
             <div className="text-xs text-slate-400" data-testid="kb-empty">

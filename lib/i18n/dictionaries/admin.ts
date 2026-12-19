@@ -29,14 +29,15 @@ export const adminEn: Dictionary = {
   '自动问候与触发器 ({n})': 'Auto Greetings & Triggers ({n})',
 
   // ── IM 通道池 ────────────────────────────────────────────────
+  '添加 IM 通道': 'Add IM channel',
   '新增 IM 机器人通道': 'Add IM Bot Channel',
   'IM 平台': 'IM Platform',
   '通道名称': 'Channel Name',
   '例如：主客服钉钉群 / 海外TG群': 'e.g. Main support DingTalk group / Overseas TG group',
   '接收模式': 'Receive Mode',
   '保存并热启动通道': 'Save and hot-start the channel',
-  '暂无 IM 通道，请在左侧添加（支持钉钉、企业微信、Telegram、飞书、Slack）':
-    'No IM channels yet. Add one on the left (DingTalk, WeCom, Telegram, Feishu, Slack).',
+  '暂无 IM 通道，点击上方按钮添加（支持钉钉、企业微信、Telegram、飞书、Slack）':
+    'No IM channels yet. Click the button above to add one (DingTalk, WeCom, Telegram, Feishu, Slack).',
   '测试推送': 'Send Test',
   '测试完成': 'Test finished',
   '已触发热重连': 'Hot reconnect triggered',
@@ -97,6 +98,15 @@ export const adminEn: Dictionary = {
   'Incoming Webhook URL（可选）': 'Incoming Webhook URL (optional)',
 
   // ── 接入站点 ─────────────────────────────────────────────────
+  '添加站点': 'Add site',
+  '基本信息': 'Basic info',
+  '挂件外观': 'Widget appearance',
+  '聊前表单与 FAQ': 'Pre-chat & FAQ',
+  '接入代码': 'Embed code',
+  '营业时间': 'Business hours',
+  '站点详情': 'Site details',
+  '悬浮窗嵌入代码': 'Widget embed code',
+  '暂无接入站点，点击上方按钮添加站点。': 'No sites yet. Click the button above to add one.',
   '新增接入站点': 'Add Site',
   '站点标识 (siteKey)': 'Site key (siteKey)',
   '例如：waayun / crh8': 'e.g. waayun / crh8',
@@ -135,6 +145,7 @@ export const adminEn: Dictionary = {
   '已更新站点绑定的 IM 通道': 'Site channel bindings updated',
 
   // ── 客服账号 ─────────────────────────────────────────────────
+  '添加客服': 'Add agent',
   '新增客服 / 管理员': 'Add Agent / Admin',
   '登录用户名': 'Login username',
   '客服昵称': 'Display name',
@@ -161,6 +172,8 @@ export const adminEn: Dictionary = {
   '客服昵称已更新': 'Agent name updated',
 
   // ── 快捷话术与标签 ───────────────────────────────────────────
+  '添加快捷话术': 'Add canned reply',
+  '添加标签': 'Add tag',
   '快捷话术（工作台输入 / 触发）': 'Canned replies (workspace input / triggers)',
   '快捷话术已添加': 'Canned reply added',
   '触发词 如 hi': 'Trigger word, e.g. hi',
@@ -171,6 +184,7 @@ export const adminEn: Dictionary = {
   '标签名 如 支付问题 / VIP / 技术故障': 'Tag name, e.g. Payment issue / VIP / Technical fault',
 
   // ── 自动问候与触发器 ─────────────────────────────────────────
+  '添加触发器': 'Add trigger',
   '编辑触发器 #{id}': 'Edit trigger #{id}',
   '新增自动问候 / 触发器': 'Add auto greeting / trigger',
   '访客已有进行中的会话时不再打扰；同一条规则默认每个访客只展示一次。':
@@ -193,8 +207,8 @@ export const adminEn: Dictionary = {
   '保存修改': 'Save changes',
   '创建触发器': 'Create trigger',
   '已配置的触发器': 'Configured triggers',
-  '还没有触发器，左侧可以创建第一条自动问候。':
-    'No triggers yet — create the first auto greeting on the left.',
+  '还没有触发器，点击上方按钮创建第一条自动问候。':
+    'No triggers yet — click the button above to create the first auto greeting.',
   '自动展开': 'Auto open',
   '每访客一次': 'Once per visitor',
   '每次会话': 'Every visit',
@@ -348,6 +362,7 @@ export const adminEn: Dictionary = {
   '胶囊按钮文字': 'Pill button label',
   '悬浮图标大小': 'Launcher size',
   '小号': 'Small',
+  '中号': 'Medium',
   '标准': 'Medium',
   '大号': 'Large',
   '开启悬浮引导条（Eye-catcher）': 'Enable floating eye-catcher',
@@ -391,6 +406,7 @@ export const adminEn: Dictionary = {
   // ── 电商商品卡片库（电商升级 · 批次 C）─────────────────────
   '商品卡片库': 'Product catalog',
   '商品卡片库 ({n})': 'Product catalog ({n})',
+  '添加商品': 'Add product',
   '商品卡片大小': 'Product card size',
   '商品卡片大小和图片默认显示比例可在「接入站点 → 挂件外观」中统一调整；下方可为单个商品单独覆盖图片比例。':
     'Card size and the default product image ratio can be adjusted in “Sites → Widget appearance”; override the image ratio per product below.',
