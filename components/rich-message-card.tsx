@@ -2,6 +2,11 @@
 
 import { withBase } from '@/lib/base-path';
 import { IconExternalLink } from '@/components/icons';
+import {
+  PRODUCT_CARD_AUTO_MAX_WIDTH,
+  resolveProductCardWidth,
+  type ProductCardSize,
+} from '@/lib/product-card';
 
 export interface RichProductCard {
   id?: number;
@@ -36,17 +41,36 @@ export function formatProductPrice(price: string | number, currency = 'CNY'): st
 export function ProductCardView({
   card,
   primaryColor = '#2563eb',
+  size = 'auto',
+  customWidth,
+  autoWidth,
+  explicitWidth,
+  preview = false,
 }: {
   card: RichProductCard;
   primaryColor?: string;
+  /** auto = 按聊天窗可用宽度自适应；small/medium/large/custom = 固定宽度 */
+  size?: ProductCardSize;
+  /** custom 模式的宽度（px） */
+  customWidth?: number;
+  /** auto 模式下的 CSS width 表达式（由聊天窗 / 工作台按各自限宽计算） */
+  autoWidth?: string;
+  /** 后台预览用：直接指定像素宽度，忽略 size */
+  explicitWidth?: number;
+  /** 仅用于后台预览：按钮渲染为不可点击的样式 */
+  preview?: boolean;
 }) {
+  const fixedWidth = resolveProductCardWidth(size, customWidth);
+  const width = explicitWidth ?? fixedWidth ?? autoWidth ?? `min(80vw, ${PRODUCT_CARD_AUTO_MAX_WIDTH}px)`;
   return (
     <div
-      className="w-[240px] max-w-full rounded-xl bg-white border border-slate-200/90 overflow-hidden shadow-xs text-slate-800 mt-1"
+      className="max-w-full rounded-xl bg-white border border-slate-200/90 overflow-hidden shadow-xs text-slate-800 mt-1"
+      style={{ width, maxWidth: '100%' }}
       data-testid="product-card"
+      data-product-card-size={size}
     >
       {card.imageUrl && (
-        <div className="w-full h-32 bg-slate-100 overflow-hidden">
+        <div className="w-full aspect-video bg-slate-100 overflow-hidden">
           <img
             src={withBase(card.imageUrl)}
             alt={card.title}
@@ -72,16 +96,26 @@ export function ProductCardView({
           {card.sku && <span className="ml-auto text-[10px] font-mono text-slate-400">{card.sku}</span>}
         </div>
         {card.productUrl && (
-          <a
-            href={withBase(card.productUrl)}
-            target="_blank"
-            rel="noreferrer"
-            className="mt-1.5 w-full py-1.5 px-3 rounded-lg text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 hover:opacity-95 transition-opacity"
-            style={{ backgroundColor: primaryColor }}
-          >
-            <span>{card.ctaLabel || '立即查看'}</span>
-            <IconExternalLink size={12} />
-          </a>
+          preview ? (
+            <div
+              className="mt-1.5 w-full py-1.5 px-3 rounded-lg text-white text-xs font-medium inline-flex items-center justify-center gap-1.5"
+              style={{ backgroundColor: primaryColor }}
+            >
+              <span>{card.ctaLabel || '立即查看'}</span>
+              <IconExternalLink size={12} />
+            </div>
+          ) : (
+            <a
+              href={withBase(card.productUrl)}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-1.5 w-full py-1.5 px-3 rounded-lg text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 hover:opacity-95 transition-opacity"
+              style={{ backgroundColor: primaryColor }}
+            >
+              <span>{card.ctaLabel || '立即查看'}</span>
+              <IconExternalLink size={12} />
+            </a>
+          )
         )}
       </div>
     </div>

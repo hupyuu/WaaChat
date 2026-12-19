@@ -9,6 +9,7 @@ import { BrandLogo } from '@/components/brand-logo';
 import { AgentAvatar } from '@/components/agent-avatar';
 import { IconChevronRight, IconClose, IconHelpCircle, IconPaperclip, IconSend, IconSmile } from '@/components/icons';
 import { ProductCardView, QuickRepliesView, type RichProductCard } from '@/components/rich-message-card';
+import { PRODUCT_CARD_AUTO_MAX_WIDTH, type ProductCardSize } from '@/lib/product-card';
 
 interface Attachment {
   url: string;
@@ -81,6 +82,8 @@ interface SessionData {
       }>;
       quickQuestions?: string[];
       faqs?: Array<{ id: string; question: string; answer: string }>;
+      productCardSize?: ProductCardSize;
+      productCardWidth?: number;
     };
     /** V1.5 · 批次 7：营业时间原始配置 + 服务端算好的当前状态 */
     businessHours?: unknown;
@@ -707,6 +710,10 @@ function ChatInner() {
   };
 
   const primary = session?.site.widgetConfig.primaryColor || '#2563eb';
+  const productCardSize = session?.site.widgetConfig.productCardSize || 'auto';
+  const productCardCustomWidth = session?.site.widgetConfig.productCardWidth;
+  // 消息列外层限宽 82%，减去气泡左右内边距 28px 与边框 2px；按消息滚动区宽度自适应
+  const productCardAutoWidth = `min(calc(82cqw - 30px), ${PRODUCT_CARD_AUTO_MAX_WIDTH}px)`;
   const headerStyle = session?.site.widgetConfig.headerStyle || 'gradient';
   const showHeaderAvatars = session?.site.widgetConfig.showAgentAvatars !== false;
   const showPoweredBy = session?.site.widgetConfig.brandPoweredBy !== false;
@@ -949,7 +956,11 @@ function ChatInner() {
         </div>
       )}
 
-      <div ref={listRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50">
+      <div
+        ref={listRef}
+        className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50"
+        style={{ containerType: 'inline-size' }}
+      >
         {session?.site.widgetConfig.welcomeMessage && (
           <div className="flex justify-start">
             <div className="max-w-[82%] rounded-2xl rounded-tl-sm bg-white border border-slate-200 px-3.5 py-2.5 text-sm text-slate-800 shadow-xs">
@@ -1153,7 +1164,13 @@ function ChatInner() {
                         <span className="text-[11px] text-slate-400">{t('转人工客服')}</span>
                       )
                     ) : att.productCard ? (
-                      <ProductCardView card={att.productCard} primaryColor={primary} />
+                      <ProductCardView
+                        card={att.productCard}
+                        primaryColor={primary}
+                        size={productCardSize}
+                        customWidth={productCardCustomWidth}
+                        autoWidth={productCardAutoWidth}
+                      />
                     ) : att.quickReplies && att.quickReplies.length > 0 ? (
                       <QuickRepliesView
                         options={att.quickReplies}

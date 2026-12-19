@@ -116,6 +116,9 @@ export function AdminProductsTab({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6" data-testid="admin-products-tab">
+      <div className="lg:col-span-12 rounded-xl border border-blue-100 bg-blue-50/60 px-3.5 py-2.5 text-xs text-slate-600">
+        {t('商品卡片在聊天窗中的大小可在「接入站点 → 挂件外观」中统一调整。')}
+      </div>
       <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
         <h2 className="font-semibold text-slate-900 mb-4 flex items-center gap-2">
           <IconShoppingBag size={16} className="text-blue-600" />

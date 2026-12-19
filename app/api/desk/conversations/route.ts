@@ -38,6 +38,8 @@ export async function GET(req: Request) {
         color: s.widgetConfig.primaryColor,
         routingMode: s.routingMode,
         autoTransferSec: s.autoTransferSec,
+        productCardSize: s.widgetConfig.productCardSize,
+        productCardWidth: s.widgetConfig.productCardWidth,
       })),
       tags,
       agents: agentLoads

@@ -599,6 +599,26 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
 
 ---
 
+## 11.9 电商商品卡片显示尺寸（已交付、已部署、已验收）
+
+- 站点级配置（`widget_config_json`，**不用迁移**）：`widgetConfig.productCardSize = 'auto' | 'small' | 'medium' | 'large' | 'custom'`
+  （默认 `auto`），`productCardWidth` 为 custom 宽度（160–440px，默认 280）。常量/归一化在
+  `lib/product-card.ts`（客户端可安全 import），`lib/repos/sites.ts` 的 `parseWidgetConfig` 兜底归一化。
+- 后台在「接入站点 → 挂件外观」：`wa-product-card-size-<siteKey>`（`auto` / 200 / 240 / 300 / 自定义）、
+  `wa-product-card-width-<siteKey>`、预览 `wa-preview-product-card-<siteKey>`；保存仍走
+  `PATCH /api/admin/sites/[id]` 的 `widgetConfig`。商品卡片库 tab 顶部有入口提示。
+- `ProductCardView` 新增 `size` / `customWidth` / `autoWidth` / `explicitWidth` / `preview`；
+  图片从固定 `h-32` 改为 `aspect-video`，卡片变大时图片等比变高。聊天窗与工作台都按会话所属站点的配置渲染；
+  desk 的 `/api/desk/conversations` 的 `sites` 已带 `productCardSize` / `productCardWidth`。
+- 自适应用**容器查询**：给 `/chat` 与 `/desk` 的消息滚动区加 `container-type: inline-size`，
+  auto 宽度分别是 chat `min(calc(82cqw - 30px), 340px)`、desk 客服 `min(calc(75cqw - 59px), 340px)`、
+  desk 访客 `min(calc(75cqw - 30px), 340px)`（减掉气泡 padding 28px 和边框 2px；desk 客服再减头像+间距 38px）。
+  固定宽度仍用 `max-width:100%` 兜底，窄窗自动收缩。
+- 验收实测：自定义 280 在 chat 宽 800 / desk 宽 1600 均为 280；auto 在 chat 800 为 340、392 为 265.19，
+  desk 1600 为 340；自定义 200 在 chat 392 为 200；商品图片高度/宽度为 9/16。测试站点已清理。
+
+---
+
 ## 12. 前端页面与 testid
 
 - `/chat`（访客）：`offline-banner` `open-offline-form` `offline-content` `offline-name` `offline-phone`

@@ -3,6 +3,14 @@
 import { useState } from 'react';
 import { useI18n } from '@/components/i18n-provider';
 import { IconChat, IconPalette } from '@/components/icons';
+import { ProductCardView } from '@/components/rich-message-card';
+import {
+  DEFAULT_PRODUCT_CARD_WIDTH,
+  PRODUCT_CARD_AUTO_MAX_WIDTH,
+  clampProductCardWidth,
+  resolveProductCardWidth,
+  type ProductCardSize,
+} from '@/lib/product-card';
 
 export interface SiteWidgetConfig {
   primaryColor: string;
@@ -24,9 +32,17 @@ export interface SiteWidgetConfig {
   botEnabled?: boolean;
   botName?: string;
   botFallback?: string;
+  productCardSize?: ProductCardSize;
+  productCardWidth?: number;
 }
 
 const COLOR_PRESETS = ['#2563eb', '#4f46e5', '#059669', '#0f172a', '#e11d48', '#d97706'];
+
+const SAMPLE_PRODUCT_IMAGE =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#e2e8f0"/><circle cx="160" cy="78" r="30" fill="#fff" opacity=".75"/><text x="160" y="145" font-family="Arial,sans-serif" font-size="18" text-anchor="middle" fill="#64748b">PRODUCT</text></svg>',
+  );
 
 export function WidgetAppearanceEditor({
   site,
@@ -56,6 +72,8 @@ export function WidgetAppearanceEditor({
     headerStyle: site.widgetConfig.headerStyle || 'gradient',
     showAgentAvatars: site.widgetConfig.showAgentAvatars !== false,
     brandPoweredBy: site.widgetConfig.brandPoweredBy !== false,
+    productCardSize: site.widgetConfig.productCardSize || 'auto',
+    productCardWidth: site.widgetConfig.productCardWidth || DEFAULT_PRODUCT_CARD_WIDTH,
   }));
 
   const save = async () => {
@@ -68,10 +86,14 @@ export function WidgetAppearanceEditor({
           .map((s) => s.trim())
           .filter(Boolean),
       };
+      const productCardWidth = clampProductCardWidth(cfg.productCardWidth);
+      setCfg((prev) => ({ ...prev, productCardWidth }));
       const res = await fetch(`/api/admin/sites/${site.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ widgetConfig: { ...cfg, displayRules } }),
+        body: JSON.stringify({
+          widgetConfig: { ...cfg, productCardWidth, productCardSize: cfg.productCardSize || 'auto', displayRules },
+        }),
       });
       const j = (await res.json()) as { ok: boolean; error?: string };
       if (!j.ok) {
@@ -94,6 +116,10 @@ export function WidgetAppearanceEditor({
   const previewLauncherSize = cfg.launcherSize === 'large' ? 36 : cfg.launcherSize === 'small' ? 23 : 29;
   const previewLauncherIcon = cfg.launcherSize === 'large' ? 16 : cfg.launcherSize === 'small' ? 11 : 13;
   const previewLauncherFont = cfg.launcherSize === 'large' ? 12 : cfg.launcherSize === 'small' ? 10 : 11;
+  // 商品卡片预览按实际宽度的 ~0.58 缩小，方便在迷你聊天窗里对比不同大小
+  const resolvedProductCardWidth =
+    resolveProductCardWidth(cfg.productCardSize, cfg.productCardWidth) ?? PRODUCT_CARD_AUTO_MAX_WIDTH;
+  const previewProductCardWidth = Math.max(96, Math.min(220, Math.round(resolvedProductCardWidth * 0.58)));
 
   return (
     <div
@@ -230,7 +256,48 @@ export function WidgetAppearanceEditor({
                   <option value="large">{t('大号')} (54px)</option>
                 </select>
               </div>
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-1">{t('商品卡片大小')}</label>
+                <select
+                  className="w-full border border-slate-200 rounded-lg px-2 py-1.5 bg-white"
+                  value={cfg.productCardSize || 'auto'}
+                  onChange={(e) =>
+                    setCfg((p) => ({ ...p, productCardSize: e.target.value as ProductCardSize }))
+                  }
+                  data-testid={`wa-product-card-size-${site.siteKey}`}
+                >
+                  <option value="auto">{t('自适应')}</option>
+                  <option value="small">{t('小号')} (200px)</option>
+                  <option value="medium">{t('标准')} (240px)</option>
+                  <option value="large">{t('大号')} (300px)</option>
+                  <option value="custom">{t('自定义')}</option>
+                </select>
+              </div>
             </div>
+
+            {cfg.productCardSize === 'custom' && (
+              <div>
+                <label className="block text-[11px] text-slate-500 mb-1">{t('自定义宽度（px）')}</label>
+                <input
+                  type="number"
+                  min={160}
+                  max={440}
+                  step={10}
+                  className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white"
+                  value={cfg.productCardWidth ?? DEFAULT_PRODUCT_CARD_WIDTH}
+                  onChange={(e) =>
+                    setCfg((p) => ({ ...p, productCardWidth: Number(e.target.value) || 0 }))
+                  }
+                  onBlur={(e) =>
+                    setCfg((p) => ({ ...p, productCardWidth: clampProductCardWidth(e.target.value) }))
+                  }
+                  data-testid={`wa-product-card-width-${site.siteKey}`}
+                />
+              </div>
+            )}
+            <p className="text-[10px] text-slate-400 -mt-1">
+              {t('自适应会随聊天窗宽度缩放；固定尺寸过宽时会自动收缩。')}
+            </p>
 
             {cfg.launcherStyle === 'pill' && (
               <div>
@@ -361,6 +428,23 @@ export function WidgetAppearanceEditor({
               <div className="p-2.5 bg-slate-50 space-y-2">
                 <div className="inline-block max-w-[90%] rounded-xl rounded-tl-xs bg-white border border-slate-200/80 px-2.5 py-1.5 text-[11px] text-slate-700 shadow-2xs">
                   {cfg.welcomeMessage || t('您好！请问有什么可以帮您？')}
+                </div>
+                <div className="pt-1" data-testid={`wa-preview-product-card-${site.siteKey}`}>
+                  <div className="text-[9px] text-slate-400 mb-1">{t('商品卡片预览')}</div>
+                  <ProductCardView
+                    card={{
+                      title: t('示例商品'),
+                      price: '99',
+                      originalPrice: '129',
+                      currency: 'CNY',
+                      imageUrl: SAMPLE_PRODUCT_IMAGE,
+                      productUrl: '#',
+                      ctaLabel: t('立即查看'),
+                    }}
+                    primaryColor={cfg.primaryColor}
+                    explicitWidth={previewProductCardWidth}
+                    preview
+                  />
                 </div>
                 {cfg.brandPoweredBy !== false && (
                   <div className="text-center text-[9px] text-slate-400 pt-1">Powered by WaaChat</div>

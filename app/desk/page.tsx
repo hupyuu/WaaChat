@@ -11,6 +11,7 @@ import { LanguageSwitcher } from '@/components/language-switcher';
 import { IconBell, IconBellOff, IconLogOut, IconSettings, IconShoppingBag } from '@/components/icons';
 import { ProductCardView, QuickRepliesView, type RichProductCard } from '@/components/rich-message-card';
 import { DeskProductPicker } from '@/components/desk-product-picker';
+import { PRODUCT_CARD_AUTO_MAX_WIDTH, type ProductCardSize } from '@/lib/product-card';
 import { useI18n } from '@/components/i18n-provider';
 import type { TranslateParams } from '@/lib/i18n';
 import {
@@ -34,6 +35,8 @@ interface SiteOption {
   color: string;
   routingMode: 'manual' | 'round_robin' | 'least_busy';
   autoTransferSec: number;
+  productCardSize?: ProductCardSize;
+  productCardWidth?: number;
 }
 
 interface AgentOption {
@@ -2470,6 +2473,8 @@ function DeskInner() {
   // V1.5 · 批次 3：我的实时接待量 + 当前会话所属站点的分配方式
   const myLoad = me ? agents.find((a) => a.id === me.id) : undefined;
   const activeSite = activeConv ? sites.find((s) => s.id === activeConv.siteId) : undefined;
+  const productCardSize = activeSite?.productCardSize || 'auto';
+  const productCardCustomWidth = activeSite?.productCardWidth;
 
   // Sneak peek：当前会话里访客正在输入的内容（8 秒内有效）
   const activeTyping = selectedId ? typingByConv[selectedId] : undefined;
@@ -3090,7 +3095,10 @@ function DeskInner() {
               </div>
 
               {/* Messages */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              <div
+                className="flex-1 overflow-y-auto p-4 space-y-3"
+                style={{ containerType: 'inline-size' }}
+              >
                 {messages.map((m) => {
                   const isAgent = m.senderType === 'agent';
                   // V1.5 · 批次 5：编辑 / 撤回（只有自己在工作台发的、还没撤回的消息）
@@ -3204,7 +3212,16 @@ function DeskInner() {
                               {att.handoff ? (
                                 <span className="text-[11px] text-slate-400">{t('转人工客服')}</span>
                               ) : att.productCard ? (
-                                <ProductCardView card={att.productCard} />
+                                <ProductCardView
+                                  card={att.productCard}
+                                  size={productCardSize}
+                                  customWidth={productCardCustomWidth}
+                                  autoWidth={
+                                    isAgent
+                                      ? `min(calc(75cqw - 59px), ${PRODUCT_CARD_AUTO_MAX_WIDTH}px)`
+                                      : `min(calc(75cqw - 30px), ${PRODUCT_CARD_AUTO_MAX_WIDTH}px)`
+                                  }
+                                />
                               ) : att.quickReplies && att.quickReplies.length > 0 ? (
                                 <QuickRepliesView options={att.quickReplies} />
                               ) : att.mime.startsWith('image/') ? (

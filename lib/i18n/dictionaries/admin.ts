@@ -391,6 +391,15 @@ export const adminEn: Dictionary = {
   // ── 电商商品卡片库（电商升级 · 批次 C）─────────────────────
   '商品卡片库': 'Product catalog',
   '商品卡片库 ({n})': 'Product catalog ({n})',
+  '商品卡片大小': 'Product card size',
+  '商品卡片在聊天窗中的大小可在「接入站点 → 挂件外观」中统一调整。':
+    'Adjust product card size in “Sites → Widget appearance”.',
+  '自适应': 'Auto',
+  '自定义宽度（px）': 'Custom width (px)',
+  '自适应会随聊天窗宽度缩放；固定尺寸过宽时会自动收缩。':
+    'Auto scales with the chat window; fixed sizes shrink if they are too wide.',
+  '商品卡片预览': 'Product card preview',
+  '示例商品': 'Sample product',
   '新增电商商品卡片': 'Add product card',
   '适用站点': 'Site scope',
   '全部站点通用': 'All sites',
