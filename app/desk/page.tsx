@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { withBase } from '@/lib/base-path';
-import { resolveBotAvatarUrl } from '@/lib/avatars';
+import { resolveAvatarSize, resolveBotAvatarUrl } from '@/lib/avatars';
 import { EmojiPicker } from '@/components/emoji-picker';
 import { BrandLogo } from '@/components/brand-logo';
 import { AgentAvatar } from '@/components/agent-avatar';
@@ -44,6 +44,8 @@ interface SiteOption {
   productCardWidth?: number;
   productCardImageRatio?: ProductImageRatio;
   botAvatarUrl?: string;
+  botAvatarSize?: number;
+  agentAvatarSize?: number;
 }
 
 interface AgentOption {
@@ -2581,13 +2583,16 @@ function DeskInner() {
               {t('开启桌面通知')}
             </button>
           )}
-          <span className="flex items-center gap-1.5 pl-2 border-l border-slate-200 text-slate-700 font-medium">
+          <span
+            className="flex items-center gap-1.5 pl-2 border-l border-slate-200 text-slate-700 font-medium"
+            data-testid="desk-me-avatar"
+          >
             {me && (
               <AgentAvatar
                 name={me.displayName}
                 url={me.avatarUrl}
                 show={me.showAvatar !== false}
-                size={26}
+                size={resolveAvatarSize(activeSite?.agentAvatarSize, 26)}
               />
             )}
             <span>{me?.displayName}</span>
@@ -3127,7 +3132,11 @@ function DeskInner() {
                           name={m.senderName}
                           url={isBot ? resolveBotAvatarUrl(activeSite?.botAvatarUrl) : m.senderAvatarUrl}
                           show={isBot || m.senderShowAvatar !== false}
-                          size={30}
+                          size={
+                            isBot
+                              ? resolveAvatarSize(activeSite?.botAvatarSize, 30)
+                              : resolveAvatarSize(activeSite?.agentAvatarSize, 30)
+                          }
                         />
                       )}
                       <div className={`flex flex-col w-full min-w-0 ${isAgent ? 'items-end' : 'items-start'}`}>

@@ -481,6 +481,13 @@ export const adminEn: Dictionary = {
   '知识库问答机器人': 'Knowledge base Q&A bot',
   '机器人名称': 'Bot name',
   '机器人头像': 'Bot avatar',
+  '客服头像大小（px）': 'Agent avatar size (px)',
+  '机器人头像大小（px）': 'Bot avatar size (px)',
+  '默认': 'Default',
+  '留空使用默认尺寸（聊天 26px、工作台 30px）。':
+    'Leave blank for default sizes (chat 26px, desk 30px).',
+  '留空使用默认尺寸（聊天 26px、顶部 30px、工作台 30px）。':
+    'Leave blank for default sizes (chat 26px, header 30px, desk 30px).',
   '机器人头像会显示在访客聊天窗和工作台；选择后点击「保存机器人设置」生效。':
     'The bot avatar is shown in the visitor chat window and agent workbench. Select one, then click "Save bot settings" to apply it.',
   '运行方式': 'Mode',

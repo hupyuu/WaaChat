@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { withBase } from '@/lib/base-path';
-import { resolveBotAvatarUrl } from '@/lib/avatars';
+import { resolveAvatarSize, resolveBotAvatarUrl } from '@/lib/avatars';
 import { useI18n } from '@/components/i18n-provider';
 import { EmojiPicker } from '@/components/emoji-picker';
 import { BrandLogo } from '@/components/brand-logo';
@@ -73,6 +73,8 @@ interface SessionData {
       botName?: string;
       botFallback?: string;
       botAvatarUrl?: string;
+      botAvatarSize?: number;
+      agentAvatarSize?: number;
       headerStyle?: 'gradient' | 'solid';
       showAgentAvatars?: boolean;
       brandPoweredBy?: boolean;
@@ -801,7 +803,12 @@ function ChatInner() {
             <div className="flex items-center -space-x-2 shrink-0" data-testid="header-agent-avatars">
               {headerAgents.slice(0, 3).map((a) => (
                 <div key={a.id} className="ring-2 ring-white/80 rounded-full bg-white">
-                  <AgentAvatar name={a.displayName} url={a.avatarUrl} show={a.showAvatar !== false} size={30} />
+                  <AgentAvatar
+                    name={a.displayName}
+                    url={a.avatarUrl}
+                    show={a.showAvatar !== false}
+                    size={resolveAvatarSize(session?.site.widgetConfig.agentAvatarSize, 30)}
+                  />
                 </div>
               ))}
             </div>
@@ -1118,7 +1125,11 @@ function ChatInner() {
                   name={m.senderName}
                   url={isBot ? resolveBotAvatarUrl(session?.site.widgetConfig.botAvatarUrl) : m.senderAvatarUrl}
                   show={isBot || m.senderShowAvatar !== false}
-                  size={26}
+                  size={
+                    isBot
+                      ? resolveAvatarSize(session?.site.widgetConfig.botAvatarSize, 26)
+                      : resolveAvatarSize(session?.site.widgetConfig.agentAvatarSize, 26)
+                  }
                 />
               )}
               <div className={`flex flex-col min-w-0 max-w-[82%] ${isVisitor ? 'items-end' : 'items-start'}`}>

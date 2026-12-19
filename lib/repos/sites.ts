@@ -1,7 +1,7 @@
 import { decryptSecret, encryptSecret, randomHex } from '../crypto';
 import { execute, query, queryOne } from '../db';
 import { normalizeBusinessHours, type BusinessHours } from '../business-hours';
-import { DEFAULT_BOT_AVATAR_URL, resolveBotAvatarUrl } from '../avatars';
+import { DEFAULT_BOT_AVATAR_URL, normalizeAvatarSize, resolveBotAvatarUrl } from '../avatars';
 import {
   DEFAULT_PRODUCT_CARD_SIZE,
   DEFAULT_PRODUCT_CARD_WIDTH,
@@ -129,6 +129,8 @@ export interface WidgetConfig {
   headerStyle?: 'gradient' | 'solid';
   /** 批次 A：聊天窗顶部是否展示在线客服头像堆叠 */
   showAgentAvatars?: boolean;
+  /** 客服头像显示尺寸（px）；留空 = 聊天 26 / 顶部 30 / 工作台 30 */
+  agentAvatarSize?: number;
   /** 批次 A：聊天窗底部是否显示 Powered by WaaChat */
   brandPoweredBy?: boolean;
   /** 批次 B：聊前表单标题 */
@@ -149,6 +151,8 @@ export interface WidgetConfig {
   botFallback?: string;
   /** 机器人头像（根相对路径，默认 WaaBot 头像） */
   botAvatarUrl?: string;
+  /** 机器人头像显示尺寸（px）；留空 = 聊天 26 / 工作台 30 */
+  botAvatarSize?: number;
   /** 电商商品卡片大小：auto 随聊天窗宽度自适应 / small / medium / large / custom */
   productCardSize?: ProductCardSize;
   /** 商品卡片自定义宽度（px，仅 productCardSize = custom 时生效） */
@@ -280,6 +284,8 @@ function parseWidgetConfig(raw: WidgetConfig | string | null): WidgetConfig {
       typeof merged.botAvatarUrl === 'string'
         ? resolveBotAvatarUrl(merged.botAvatarUrl.trim().slice(0, 512))
         : DEFAULT_BOT_AVATAR_URL,
+    agentAvatarSize: normalizeAvatarSize(merged.agentAvatarSize),
+    botAvatarSize: normalizeAvatarSize(merged.botAvatarSize),
     productCardSize: normalizeProductCardSize(merged.productCardSize),
     productCardWidth: clampProductCardWidth(merged.productCardWidth),
     productCardImageRatio: normalizeProductImageRatio(merged.productCardImageRatio),

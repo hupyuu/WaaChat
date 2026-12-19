@@ -2,6 +2,12 @@
 
 import { useState } from 'react';
 import { useI18n } from '@/components/i18n-provider';
+import {
+  MAX_AVATAR_DISPLAY_SIZE,
+  MIN_AVATAR_DISPLAY_SIZE,
+  normalizeAvatarSize,
+  resolveAvatarSize,
+} from '@/lib/avatars';
 import { IconChat, IconPalette } from '@/components/icons';
 import { ProductCardView } from '@/components/rich-message-card';
 import {
@@ -30,12 +36,14 @@ export interface SiteWidgetConfig {
   eyeCatcherText?: string;
   headerStyle?: 'gradient' | 'solid';
   showAgentAvatars?: boolean;
+  agentAvatarSize?: number;
   brandPoweredBy?: boolean;
   displayRules?: { mode: 'all' | 'include' | 'exclude'; patterns: string[] };
   botEnabled?: boolean;
   botName?: string;
   botFallback?: string;
   botAvatarUrl?: string;
+  botAvatarSize?: number;
   productCardSize?: ProductCardSize;
   productCardWidth?: number;
   productCardImageRatio?: ProductImageRatio;
@@ -102,6 +110,7 @@ export function WidgetAppearanceEditor({
         body: JSON.stringify({
           widgetConfig: {
             ...cfg,
+            agentAvatarSize: normalizeAvatarSize(cfg.agentAvatarSize) ?? 0,
             productCardWidth,
             productCardSize: cfg.productCardSize || 'auto',
             productCardImageRatio: cfg.productCardImageRatio || 'auto',
@@ -131,6 +140,10 @@ export function WidgetAppearanceEditor({
     label: value === 'auto' ? t('自适应（原图比例）') : value,
   }));
 
+  const previewAgentAvatarSize = Math.max(
+    12,
+    Math.round(resolveAvatarSize(cfg.agentAvatarSize, 30) * 0.8),
+  );
   // 预览按实际尺寸的 2/3 缩放（34/44/54px → 23/29/36px）
   const previewLauncherSize = cfg.launcherSize === 'large' ? 36 : cfg.launcherSize === 'small' ? 23 : 29;
   const previewLauncherIcon = cfg.launcherSize === 'large' ? 16 : cfg.launcherSize === 'small' ? 11 : 13;
@@ -390,6 +403,33 @@ export function WidgetAppearanceEditor({
                   <span className="text-slate-600">{t('显示 Powered by WaaChat')}</span>
                 </label>
               </div>
+              <div className="pt-1">
+                <label className="block text-[11px] text-slate-500 mb-1">
+                  {t('客服头像大小（px）')}
+                </label>
+                <input
+                  type="number"
+                  min={MIN_AVATAR_DISPLAY_SIZE}
+                  max={MAX_AVATAR_DISPLAY_SIZE}
+                  step={1}
+                  className="w-28 border border-slate-200 rounded-lg px-2.5 py-1.5 bg-white"
+                  placeholder={t('默认')}
+                  value={cfg.agentAvatarSize ?? ''}
+                  onChange={(e) =>
+                    setCfg((p) => ({
+                      ...p,
+                      agentAvatarSize: e.target.value === '' ? undefined : Number(e.target.value),
+                    }))
+                  }
+                  onBlur={(e) =>
+                    setCfg((p) => ({ ...p, agentAvatarSize: normalizeAvatarSize(e.target.value) }))
+                  }
+                  data-testid={`wa-agent-avatar-size-${site.siteKey}`}
+                />
+                <p className="text-[10px] text-slate-400 mt-1">
+                  {t('留空使用默认尺寸（聊天 26px、顶部 30px、工作台 30px）。')}
+                </p>
+              </div>
             </div>
 
             <div className="pt-1 border-t border-slate-200/80 space-y-1.5">
@@ -449,10 +489,24 @@ export function WidgetAppearanceEditor({
               <div className="px-3 py-2.5 text-white flex items-center gap-2" style={headerBg}>
                 {cfg.showAgentAvatars !== false && (
                   <div className="flex -space-x-1.5 shrink-0">
-                    <span className="w-6 h-6 rounded-full bg-white/30 ring-2 ring-white/80 flex items-center justify-center text-[10px] font-semibold">
+                    <span
+                      className="rounded-full bg-white/30 ring-2 ring-white/80 flex items-center justify-center font-semibold"
+                      style={{
+                        width: previewAgentAvatarSize,
+                        height: previewAgentAvatarSize,
+                        fontSize: Math.max(8, Math.round(previewAgentAvatarSize * 0.42)),
+                      }}
+                    >
                       A
                     </span>
-                    <span className="w-6 h-6 rounded-full bg-white/25 ring-2 ring-white/80 flex items-center justify-center text-[10px] font-semibold">
+                    <span
+                      className="rounded-full bg-white/25 ring-2 ring-white/80 flex items-center justify-center font-semibold"
+                      style={{
+                        width: previewAgentAvatarSize,
+                        height: previewAgentAvatarSize,
+                        fontSize: Math.max(8, Math.round(previewAgentAvatarSize * 0.42)),
+                      }}
+                    >
                       B
                     </span>
                   </div>

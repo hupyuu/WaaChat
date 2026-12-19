@@ -42,6 +42,8 @@ export async function GET(req: Request) {
         productCardWidth: s.widgetConfig.productCardWidth,
         productCardImageRatio: s.widgetConfig.productCardImageRatio,
         botAvatarUrl: s.widgetConfig.botAvatarUrl,
+        botAvatarSize: s.widgetConfig.botAvatarSize,
+        agentAvatarSize: s.widgetConfig.agentAvatarSize,
       })),
       tags,
       agents: agentLoads

@@ -51,6 +51,31 @@ export function resolveAvatarUrl(raw?: string | null): string {
   return v || DEFAULT_AVATAR_URL;
 }
 
+/** 头像显示尺寸的可配置范围（px）：留空 / 0 = 使用该位置原来的默认尺寸 */
+export const MIN_AVATAR_DISPLAY_SIZE = 20;
+export const MAX_AVATAR_DISPLAY_SIZE = 56;
+
+/**
+ * 归一化头像显示尺寸。
+ * - 非数字 / 空串 / 0 / 负数 → undefined（表示跟随默认）；
+ * - 其余取整并夹到 20–56px。
+ */
+export function normalizeAvatarSize(raw: unknown): number | undefined {
+  let n: number;
+  if (typeof raw === 'number') n = raw;
+  else if (typeof raw === 'string' && raw.trim() !== '') n = Number(raw);
+  else return undefined;
+  if (!Number.isFinite(n)) return undefined;
+  const rounded = Math.round(n);
+  if (rounded <= 0) return undefined;
+  return Math.min(MAX_AVATAR_DISPLAY_SIZE, Math.max(MIN_AVATAR_DISPLAY_SIZE, rounded));
+}
+
+/** 解析头像显示尺寸：未配置时返回该位置原来的默认尺寸。 */
+export function resolveAvatarSize(raw: unknown, fallback: number): number {
+  return normalizeAvatarSize(raw) ?? fallback;
+}
+
 /**
  * 知识库问答机器人头像（V1.12）
  * ------------------------------------------------------------

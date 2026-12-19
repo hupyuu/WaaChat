@@ -10,6 +10,9 @@ import { withBase } from '@/lib/base-path';
 import {
   BOT_AVATAR_PRESETS,
   DEFAULT_BOT_AVATAR_URL,
+  MAX_AVATAR_DISPLAY_SIZE,
+  MIN_AVATAR_DISPLAY_SIZE,
+  normalizeAvatarSize,
   resolveBotAvatarUrl,
 } from '@/lib/avatars';
 import {
@@ -67,6 +70,7 @@ export function AdminKbTab({
   const [botName, setBotName] = useState('智能助手');
   const [botFallback, setBotFallback] = useState('');
   const [botAvatarUrl, setBotAvatarUrl] = useState(DEFAULT_BOT_AVATAR_URL);
+  const [botAvatarSize, setBotAvatarSize] = useState<number | undefined>(undefined);
   const [botAvatarUploading, setBotAvatarUploading] = useState(false);
   const [botSaving, setBotSaving] = useState(false);
   const siteIdRef = useRef(siteId);
@@ -104,6 +108,7 @@ export function AdminKbTab({
       setBotName(s.widgetConfig.botName || '智能助手');
       setBotFallback(s.widgetConfig.botFallback || '');
       setBotAvatarUrl(resolveBotAvatarUrl(s.widgetConfig.botAvatarUrl));
+      setBotAvatarSize(s.widgetConfig.botAvatarSize);
     }
     let cancelled = false;
     if (!siteId) {
@@ -271,6 +276,7 @@ export function AdminKbTab({
             botName: botName.trim() || '智能助手',
             botFallback: botFallback.trim(),
             botAvatarUrl: resolveBotAvatarUrl(botAvatarUrl),
+            botAvatarSize: normalizeAvatarSize(botAvatarSize) ?? 0,
           },
         }),
       });
@@ -514,6 +520,29 @@ export function AdminKbTab({
                     data-testid="kb-bot-avatar-upload"
                   />
                 </label>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <label className="text-[11px] text-slate-500" htmlFor="kb-bot-avatar-size">
+                  {t('机器人头像大小（px）')}
+                </label>
+                <input
+                  id="kb-bot-avatar-size"
+                  type="number"
+                  min={MIN_AVATAR_DISPLAY_SIZE}
+                  max={MAX_AVATAR_DISPLAY_SIZE}
+                  step={1}
+                  className="w-24 border border-slate-200 rounded-lg px-2 py-1 bg-white"
+                  placeholder={t('默认')}
+                  value={botAvatarSize ?? ''}
+                  onChange={(e) =>
+                    setBotAvatarSize(e.target.value === '' ? undefined : Number(e.target.value))
+                  }
+                  onBlur={(e) => setBotAvatarSize(normalizeAvatarSize(e.target.value))}
+                  data-testid="kb-bot-avatar-size"
+                />
+                <span className="text-[10px] text-slate-400">
+                  {t('留空使用默认尺寸（聊天 26px、工作台 30px）。')}
+                </span>
               </div>
               <p className="text-[10px] text-slate-400 mt-1.5">
                 {t('机器人头像会显示在访客聊天窗和工作台；选择后点击「保存机器人设置」生效。')}
