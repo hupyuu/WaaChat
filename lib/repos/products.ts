@@ -233,3 +233,10 @@ export async function updateProduct(
 export async function deleteProduct(id: number): Promise<void> {
   await execute('DELETE FROM lc_products WHERE id = ?', [id]);
 }
+
+export async function deleteProducts(ids: number[]): Promise<number> {
+  if (ids.length === 0) return 0;
+  const placeholders = ids.map(() => '?').join(', ');
+  const res = await execute(`DELETE FROM lc_products WHERE id IN (${placeholders})`, ids);
+  return res.affectedRows;
+}

@@ -271,6 +271,11 @@ export const apiEn: Dictionary = {
   'AI 接口返回格式不正确': 'Invalid response format from the AI API',
   'AI 接口返回内容为空': 'The AI API returned an empty response',
 
+  // ── 知识库 / 商品批量删除 ──────────────────────────────────────
+  '请选择要删除的知识库条目': 'Please select knowledge entries to delete',
+  '请选择要删除的商品': 'Please select products to delete',
+  '一次最多删除 1000 项': 'You can delete at most 1000 items at a time',
+
   // ── 知识库 AI 添加 ─────────────────────────────────────────────
   '请输入提示词': 'Please enter a prompt',
   '提示词不能超过 4000 字': 'The prompt cannot exceed 4000 characters',

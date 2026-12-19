@@ -63,6 +63,7 @@ export function AdminKbTab({
   const [botSaving, setBotSaving] = useState(false);
 
   const [entries, setEntries] = useState<KbEntry[]>([]);
+  const [selectedKbIds, setSelectedKbIds] = useState<Set<number>>(new Set());
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [entryModalOpen, setEntryModalOpen] = useState(false);
@@ -118,6 +119,15 @@ export function AdminKbTab({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [siteId, sites]);
+
+  useEffect(() => {
+    const validIds = new Set(entries.map((entry) => entry.id));
+    setSelectedKbIds((prev) => {
+      if (prev.size === 0) return prev;
+      const next = new Set([...prev].filter((id) => validIds.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [entries]);
 
   const refreshEntries = async () => {
     if (!siteId) return;
@@ -300,6 +310,53 @@ export function AdminKbTab({
     await refreshEntries();
   };
 
+  const toggleKbSelection = (id: number, checked: boolean) => {
+    setSelectedKbIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
+  const removeSelectedEntries = async () => {
+    const ids = Array.from(selectedKbIds);
+    if (ids.length === 0) return;
+    if (!confirm(t('确定删除选中的 {n} 条知识库条目？', { n: ids.length }))) return;
+    let deleted = 0;
+    try {
+      const res = await fetch('/api/admin/kb/bulk-delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids }),
+      });
+      const json = (await res.json()) as {
+        ok: boolean;
+        data?: { deleted: number };
+        error?: string;
+      };
+      if (!json.ok || !json.data) {
+        notify(json.error ? tApi(json.error) : t('批量删除失败'));
+        return;
+      }
+      deleted = json.data.deleted;
+    } catch {
+      notify(t('批量删除失败'));
+      return;
+    }
+    setSelectedKbIds(new Set());
+    if (editingId !== null && ids.includes(editingId)) closeEntryModal();
+    try {
+      await refreshEntries();
+    } catch {
+      // 删除已成功；列表刷新失败时保留成功提示，用户可手动刷新。
+    }
+    notify(t('已删除 {n} 条知识库条目', { n: deleted }));
+  };
+
+  const allSelected = entries.length > 0 && entries.every((entry) => selectedKbIds.has(entry.id));
+  const someSelected = entries.some((entry) => selectedKbIds.has(entry.id));
+
   return (
     <div className="space-y-6" data-testid="admin-kb-tab">
       <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
@@ -315,6 +372,7 @@ export function AdminKbTab({
               value={siteId}
               onChange={(e) => {
                 setSiteId(e.target.value);
+                setSelectedKbIds(new Set());
                 resetForm();
                 setAiModalOpen(false);
                 setAiPrompt(DEFAULT_AI_KB_PROMPT);
@@ -571,10 +629,44 @@ export function AdminKbTab({
 
         <div className="lg:col-span-12 bg-white rounded-2xl border border-slate-200 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-            <h2 className="font-semibold text-slate-900">
-              {t('知识库条目')} ({entries.length})
-            </h2>
+            <div className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                className="h-3.5 w-3.5 accent-blue-600"
+                checked={allSelected}
+                onChange={(event) => {
+                  if (event.target.checked) {
+                    setSelectedKbIds(new Set(entries.map((entry) => entry.id)));
+                  } else {
+                    setSelectedKbIds(new Set());
+                  }
+                }}
+                ref={(el) => {
+                  if (el) el.indeterminate = someSelected && !allSelected;
+                }}
+                disabled={loading || entries.length === 0}
+                aria-label={t('全选知识库条目')}
+                data-testid="kb-select-all"
+              />
+              <h2 className="font-semibold text-slate-900">
+                {t('知识库条目')} ({entries.length})
+              </h2>
+            </div>
             <div className="flex flex-wrap items-center gap-2">
+              {selectedKbIds.size > 0 && (
+                <span className="text-xs text-slate-500" data-testid="kb-selected-count">
+                  {t('已选 {n} 项', { n: selectedKbIds.size })}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => void removeSelectedEntries()}
+                disabled={selectedKbIds.size === 0 || loading}
+                className="px-3.5 py-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-medium disabled:opacity-40 disabled:cursor-not-allowed"
+                data-testid="kb-bulk-delete"
+              >
+                {t('批量删除')}
+              </button>
               <button
                 type="button"
                 onClick={openAiModal}
@@ -602,8 +694,16 @@ export function AdminKbTab({
           )}
           <div className="divide-y divide-slate-100">
             {entries.map((e) => (
-              <div key={e.id} className="py-3 flex items-start justify-between gap-3" data-testid={`kb-row-${e.id}`}>
-                <div className="min-w-0">
+              <div key={e.id} className="py-3 flex items-start gap-3" data-testid={`kb-row-${e.id}`}>
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-blue-600"
+                  checked={selectedKbIds.has(e.id)}
+                  onChange={(event) => toggleKbSelection(e.id, event.target.checked)}
+                  aria-label={t('选择知识库条目「{question}」', { question: e.question })}
+                  data-testid={`kb-select-${e.id}`}
+                />
+                <div className="min-w-0 flex-1">
                   <div className="text-xs font-medium text-slate-800 break-words">
                     {e.question}
                     {!e.isActive && (

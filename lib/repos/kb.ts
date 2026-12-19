@@ -184,3 +184,10 @@ export async function updateKbEntry(
 export async function deleteKbEntry(id: number): Promise<void> {
   await execute('DELETE FROM lc_kb_entries WHERE id = ?', [id]);
 }
+
+export async function deleteKbEntries(ids: number[]): Promise<number> {
+  if (ids.length === 0) return 0;
+  const placeholders = ids.map(() => '?').join(', ');
+  const res = await execute(`DELETE FROM lc_kb_entries WHERE id IN (${placeholders})`, ids);
+  return res.affectedRows;
+}

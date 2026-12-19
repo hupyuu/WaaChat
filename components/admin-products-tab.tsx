@@ -40,6 +40,7 @@ export function AdminProductsTab({
 }) {
   const { t, tApi } = useI18n();
   const [products, setProducts] = useState<AdminProductItem[]>([]);
+  const [selectedProductIds, setSelectedProductIds] = useState<Set<number>>(new Set());
   const [siteId, setSiteId] = useState<string>('');
   const [sku, setSku] = useState('');
   const [title, setTitle] = useState('');
@@ -66,6 +67,15 @@ export function AdminProductsTab({
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    const validIds = new Set(products.map((product) => product.id));
+    setSelectedProductIds((prev) => {
+      if (prev.size === 0) return prev;
+      const next = new Set([...prev].filter((id) => validIds.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [products]);
 
   const uploadImg = async (file: File) => {
     setUploading(true);
@@ -127,6 +137,52 @@ export function AdminProductsTab({
     void load();
   };
 
+  const toggleProductSelection = (id: number, checked: boolean) => {
+    setSelectedProductIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
+  const removeSelectedProducts = async () => {
+    const ids = Array.from(selectedProductIds);
+    if (ids.length === 0) return;
+    if (!confirm(t('确定删除选中的 {n} 个商品？', { n: ids.length }))) return;
+    let deleted = 0;
+    try {
+      const r = await fetch('/api/admin/products/bulk-delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids }),
+      });
+      const j = (await r.json()) as {
+        ok: boolean;
+        data?: { deleted: number };
+        error?: string;
+      };
+      if (!j.ok || !j.data) {
+        notify(j.error ? tApi(j.error) : t('批量删除失败'));
+        return;
+      }
+      deleted = j.data.deleted;
+    } catch {
+      notify(t('批量删除失败'));
+      return;
+    }
+    setSelectedProductIds(new Set());
+    try {
+      await load();
+    } catch {
+      // 删除已成功；列表刷新失败时保留成功提示，用户可手动刷新。
+    }
+    notify(t('已删除 {n} 个商品', { n: deleted }));
+  };
+
+  const allSelected = products.length > 0 && products.every((product) => selectedProductIds.has(product.id));
+  const someSelected = products.some((product) => selectedProductIds.has(product.id));
+
   const updateImageRatio = async (p: AdminProductItem, next: ProductImageRatioOverride) => {
     const r = await fetch(`/api/admin/products/${p.id}`, {
       method: 'PATCH',
@@ -160,18 +216,54 @@ export function AdminProductsTab({
         {t('商品卡片大小和图片默认显示比例可在「接入站点 → 挂件外观」中统一调整；下方可为单个商品单独覆盖图片比例。')}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-semibold text-slate-900 flex items-center gap-2">
-          <IconShoppingBag size={16} className="text-blue-600" />
-          <span>{t('商品卡片库 ({n})', { n: products.length })}</span>
-        </h2>
-        <button
-          type="button"
-          onClick={() => setAddOpen(true)}
-          className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
-          data-testid="open-product-modal"
-        >
-          + {t('添加商品')}
-        </button>
+        <div className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            className="h-3.5 w-3.5 accent-blue-600"
+            checked={allSelected}
+            onChange={(event) => {
+              if (event.target.checked) {
+                setSelectedProductIds(new Set(products.map((product) => product.id)));
+              } else {
+                setSelectedProductIds(new Set());
+              }
+            }}
+            ref={(el) => {
+              if (el) el.indeterminate = someSelected && !allSelected;
+            }}
+            disabled={products.length === 0}
+            aria-label={t('全选商品')}
+            data-testid="prod-select-all"
+          />
+          <h2 className="font-semibold text-slate-900 flex items-center gap-2">
+            <IconShoppingBag size={16} className="text-blue-600" />
+            <span>{t('商品卡片库 ({n})', { n: products.length })}</span>
+          </h2>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {selectedProductIds.size > 0 && (
+            <span className="text-xs text-slate-500" data-testid="prod-selected-count">
+              {t('已选 {n} 项', { n: selectedProductIds.size })}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => void removeSelectedProducts()}
+            disabled={selectedProductIds.size === 0}
+            className="px-3.5 py-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-medium disabled:opacity-40 disabled:cursor-not-allowed"
+            data-testid="prod-bulk-delete"
+          >
+            {t('批量删除')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setAddOpen(true)}
+            className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
+            data-testid="open-product-modal"
+          >
+            + {t('添加商品')}
+          </button>
+        </div>
       </div>
       {addOpen && (
         <AdminModal
@@ -364,6 +456,7 @@ export function AdminProductsTab({
               <div
                 key={p.id}
                 className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs flex flex-col"
+                data-testid={`prod-card-${p.id}`}
               >
                 {p.imageUrl &&
                   (effectiveImageRatio === 'auto' ? (
@@ -396,7 +489,17 @@ export function AdminProductsTab({
                 <div className="p-3.5 flex-1 flex flex-col justify-between gap-2">
                   <div>
                     <div className="flex items-start justify-between gap-2">
-                      <div className="font-semibold text-sm text-slate-900 line-clamp-2">{p.title}</div>
+                      <div className="flex min-w-0 items-start gap-2">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-blue-600"
+                          checked={selectedProductIds.has(p.id)}
+                          onChange={(event) => toggleProductSelection(p.id, event.target.checked)}
+                          aria-label={t('选择商品「{name}」', { name: p.title })}
+                          data-testid={`prod-select-${p.id}`}
+                        />
+                        <div className="font-semibold text-sm text-slate-900 line-clamp-2">{p.title}</div>
+                      </div>
                       <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 shrink-0">
                         {siteObj ? siteObj.name : t('通用')}
                       </span>

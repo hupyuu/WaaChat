@@ -3,12 +3,13 @@
 > 本文件是**给 AI 助手的工作备忘录**：只记录「踩过坑才知道」的约定和当前真实状态。
 > 改代码前先读一遍；本文件没写的，说明还不重要。
 >
-> 最后更新：2026-12-19 · 对应版本：**V1.0 + V1.5 批次 1–7 + V1.6 + V1.7 + V1.8 + V1.9 + V1.10 全部已交付并部署**
+> 最后更新：2026-12-19 · 对应版本：**V1.0 + V1.5 批次 1–7 + V1.6 + V1.7 + V1.8 + V1.9 + V1.10 + V1.11 全部已交付并部署**
 > （V1.6 = 安装向导 / LOGO / 客服头像 / Context 图片 / 中英双语 / 子路径迁移到 /waachat；
 >  V1.7 = 客服头像预设（默认 = 本站 LOGO + 备用 + 自定义上传）/ nginx 前缀根重定向修复；
 >  V1.8 = 预设头像升级为 15 个角色（分男女 / 装扮 / 发型，中英双语名）；
 >  V1.9 = AI 单 IP 每日限额 / 系统默认提示词弹窗 / 客服昵称（含 owner）可编辑；
->  V1.10 = AI 添加知识库（网站内容读取 + 自动判重 + 每次最多 100 条））
+>  V1.10 = AI 添加知识库（网站内容读取 + 自动判重 + 每次最多 100 条）；
+>  V1.11 = 知识库条目 / 商品卡片库批量删除）
 
 ---
 
@@ -670,6 +671,25 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
 
 ---
 
+## 11.11 知识库条目 / 商品卡片库批量删除（2026-12-19 追加、已交付、已部署、已验收）
+
+- 接口（均 `requireAdmin`）：`POST /api/admin/kb/bulk-delete` 和 `POST /api/admin/products/bulk-delete`，
+  请求 `{ ids: number[] }`，响应 `{ deleted }`（`affectedRows`，不是选中数）。
+  空数组 / 缺省 → 400 `请选择要删除的知识库条目` / `请选择要删除的商品`；非法 ID → 400 `无效的 ID`；
+  一次最多 1000 项 → 400 `一次最多删除 1000 项`。仓库层 `deleteKbEntries` / `deleteProducts`
+  用单条 `DELETE ... WHERE id IN (...)`，选中的 ID 会先去重再删除。
+- UI：知识库条目列表和商品卡片库顶部都新增全选复选框、`已选 {n} 项` 计数和「批量删除」按钮；
+  每行 / 每张卡片有独立复选框。确认文案 `确定删除选中的 {n} 条知识库条目？` /
+  `确定删除选中的 {n} 个商品？`，成功后提示 `已删除 {n} 条知识库条目` / `已删除 {n} 个商品`，并清空选择。
+  切换站点、列表刷新、单项删除后会自动剔除已不存在的选中 ID；全选支持部分选中的 `indeterminate` 状态。
+- testid：知识库 `kb-select-all` / `kb-select-<id>` / `kb-selected-count` / `kb-bulk-delete`；
+  商品库 `prod-select-all` / `prod-select-<id>` / `prod-selected-count` / `prod-bulk-delete`，商品卡片根 `prod-card-<id>`。
+- 验收（2026-12-19，临时站点 #23 + 临时商品 #7 / #8，已清理）：23 项全过。覆盖空 ID 校验、全选、取消生产商品选择、
+  确认文案、列表清空、数据库删除、选择状态清空、生产商品保留、页面无运行时错误和临时站点清理。
+  批量删除验收时生产站点 #1 实际已有 47 条知识库条目、1 个商品，均保持不变；会话 72/73 未触碰。
+
+---
+
 ## 12. 前端页面与 testid
 
 - `/chat`（访客）：`offline-banner` `open-offline-form` `offline-content` `offline-name` `offline-phone`
@@ -681,6 +701,9 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
   `ai-prompt-help` / `ai-prompt-modal` / `ai-prompt-textarea` / `ai-prompt-reset` / `ai-prompt-save`。
 - 知识库「AI添加」：`open-kb-ai-modal` / `kb-ai-modal` / `kb-ai-prompt` / `kb-ai-submit` /
   `kb-ai-result` / `kb-ai-error`；默认提示词含 `***`，验收时要替换成可访问的网站 URL。
+- 批量删除：知识库 `kb-select-all` / `kb-select-<id>` / `kb-selected-count` / `kb-bulk-delete`；
+  商品库 `prod-select-all` / `prod-select-<id>` / `prod-selected-count` / `prod-bulk-delete`，
+  商品卡片根节点 `prod-card-<id>`。
 - `/admin`「客服账号」行：`agent-name-<id>` / `edit-agent-name-<id>` / `agent-name-input-<id>` / `agent-name-save-<id>`。
 - `/admin`：tab `channels | sites | agents | canned | triggers | products | kb`，**默认 `channels`**；主内容区为
   `max-w-6xl mx-auto`（2026-12-19 晚按用户要求改回；`data-testid="admin-content"`），各列表页的新增表单改为按钮弹出
