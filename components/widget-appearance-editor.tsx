@@ -35,6 +35,7 @@ export interface SiteWidgetConfig {
   botEnabled?: boolean;
   botName?: string;
   botFallback?: string;
+  botAvatarUrl?: string;
   productCardSize?: ProductCardSize;
   productCardWidth?: number;
   productCardImageRatio?: ProductImageRatio;

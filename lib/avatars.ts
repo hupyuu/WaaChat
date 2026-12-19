@@ -50,3 +50,28 @@ export function resolveAvatarUrl(raw?: string | null): string {
   const v = (raw || '').trim();
   return v || DEFAULT_AVATAR_URL;
 }
+
+/**
+ * 知识库问答机器人头像（V1.12）
+ * ------------------------------------------------------------
+ * - 默认使用 `public/waabot-128.webp`；
+ * - 另有 5 个内置机器人头像，生成脚本 `scripts/generate-bot-avatars.mjs`；
+ * - 站点可在后台选择预设或上传自定义图片，配置落在 `widget_config_json.botAvatarUrl`。
+ */
+export const DEFAULT_BOT_AVATAR_URL = '/waabot-128.webp';
+
+/** 机器人头像预设：第 1 个是默认，后 5 个是内置的机器人头像 */
+export const BOT_AVATAR_PRESETS: AvatarPreset[] = [
+  { url: '/waabot-128.webp', label: '默认 WaaBot', labelEn: 'Default WaaBot' },
+  { url: '/avatars/bot-01.webp', label: '机器人 · 青柠', labelEn: 'Bot · Lime' },
+  { url: '/avatars/bot-02.webp', label: '机器人 · 海蓝', labelEn: 'Bot · Ocean' },
+  { url: '/avatars/bot-03.webp', label: '机器人 · 蜜桃', labelEn: 'Bot · Peach' },
+  { url: '/avatars/bot-04.webp', label: '机器人 · 星云', labelEn: 'Bot · Nebula' },
+  { url: '/avatars/bot-05.webp', label: '机器人 · 薄荷', labelEn: 'Bot · Mint' },
+];
+
+/** 归一化机器人头像地址：**空值 = 用默认 WaaBot 头像**。 */
+export function resolveBotAvatarUrl(raw?: string | null): string {
+  const v = (raw || '').trim();
+  return v || DEFAULT_BOT_AVATAR_URL;
+}

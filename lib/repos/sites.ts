@@ -1,6 +1,7 @@
 import { decryptSecret, encryptSecret, randomHex } from '../crypto';
 import { execute, query, queryOne } from '../db';
 import { normalizeBusinessHours, type BusinessHours } from '../business-hours';
+import { DEFAULT_BOT_AVATAR_URL, resolveBotAvatarUrl } from '../avatars';
 import {
   DEFAULT_PRODUCT_CARD_SIZE,
   DEFAULT_PRODUCT_CARD_WIDTH,
@@ -146,6 +147,8 @@ export interface WidgetConfig {
   botName?: string;
   /** 机器人答不出来时的兜底回复 */
   botFallback?: string;
+  /** 机器人头像（根相对路径，默认 WaaBot 头像） */
+  botAvatarUrl?: string;
   /** 电商商品卡片大小：auto 随聊天窗宽度自适应 / small / medium / large / custom */
   productCardSize?: ProductCardSize;
   /** 商品卡片自定义宽度（px，仅 productCardSize = custom 时生效） */
@@ -179,6 +182,7 @@ export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
   botEnabled: true,
   botName: '智能助手',
   botFallback: '抱歉，我暂时没有找到相关答案。您可以换个说法，或点击「转人工客服」。',
+  botAvatarUrl: DEFAULT_BOT_AVATAR_URL,
   productCardSize: DEFAULT_PRODUCT_CARD_SIZE,
   productCardWidth: DEFAULT_PRODUCT_CARD_WIDTH,
   productCardImageRatio: DEFAULT_PRODUCT_IMAGE_RATIO,
@@ -272,6 +276,10 @@ function parseWidgetConfig(raw: WidgetConfig | string | null): WidgetConfig {
       typeof merged.botFallback === 'string'
         ? merged.botFallback.trim().slice(0, 500)
         : String(DEFAULT_WIDGET_CONFIG.botFallback ?? ''),
+    botAvatarUrl:
+      typeof merged.botAvatarUrl === 'string'
+        ? resolveBotAvatarUrl(merged.botAvatarUrl.trim().slice(0, 512))
+        : DEFAULT_BOT_AVATAR_URL,
     productCardSize: normalizeProductCardSize(merged.productCardSize),
     productCardWidth: clampProductCardWidth(merged.productCardWidth),
     productCardImageRatio: normalizeProductImageRatio(merged.productCardImageRatio),

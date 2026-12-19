@@ -62,6 +62,7 @@ Thumbs.db
 
 # Project-specific generated files
 .avatar-sheet.png
+.bot-avatar-sheet.png
 
 # Internal workspace notes / private deployment helpers
 CLAUDE.md

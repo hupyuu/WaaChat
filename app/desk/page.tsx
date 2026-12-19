@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { withBase } from '@/lib/base-path';
+import { resolveBotAvatarUrl } from '@/lib/avatars';
 import { EmojiPicker } from '@/components/emoji-picker';
 import { BrandLogo } from '@/components/brand-logo';
 import { AgentAvatar } from '@/components/agent-avatar';
@@ -42,6 +43,7 @@ interface SiteOption {
   productCardSize?: ProductCardSize;
   productCardWidth?: number;
   productCardImageRatio?: ProductImageRatio;
+  botAvatarUrl?: string;
 }
 
 interface AgentOption {
@@ -3107,6 +3109,7 @@ function DeskInner() {
               >
                 {messages.map((m) => {
                   const isAgent = m.senderType === 'agent';
+                  const isBot = m.senderType === 'bot';
                   // V1.5 · 批次 5：编辑 / 撤回（只有自己在工作台发的、还没撤回的消息）
                   const recalled = !!m.recalledAt;
                   const mine =
@@ -3119,17 +3122,22 @@ function DeskInner() {
                       // 头像与「昵称 · 时间」同一行（顶部对齐），不再贴到气泡底部
                       className={`group flex items-start gap-2 ${isAgent ? 'flex-row-reverse' : ''}`}
                     >
-                      {isAgent && (
+                      {(isAgent || isBot) && (
                         <AgentAvatar
                           name={m.senderName}
-                          url={m.senderAvatarUrl}
-                          show={m.senderShowAvatar !== false}
+                          url={isBot ? resolveBotAvatarUrl(activeSite?.botAvatarUrl) : m.senderAvatarUrl}
+                          show={isBot || m.senderShowAvatar !== false}
                           size={30}
                         />
                       )}
                       <div className={`flex flex-col w-full min-w-0 ${isAgent ? 'items-end' : 'items-start'}`}>
                       <div className="text-[11px] text-slate-400 mb-1 flex items-center gap-1.5">
                         <span>{m.senderName}</span>
+                        {isBot && (
+                          <span className="px-1.5 py-0.2 rounded bg-blue-50 text-blue-600 text-[10px]">
+                            {t('机器人')}
+                          </span>
+                        )}
                         <span className="px-1.5 py-0.2 rounded bg-slate-200/70 text-slate-600 text-[10px]">
                           {t(SOURCE_LABEL[m.source] || m.source)}
                         </span>

@@ -23,6 +23,7 @@ Multi-tenant live customer support center (source-available; for e-commerce stor
 - **Multi-site three-pane real-time workbench (`/desk`)**: real-time SSE delivery, site color labels, claim/transfer, internal notes, `Ctrl+V` screenshot paste, `/` canned replies, conversation tags, and **Context Webhook** business cards on the right (images supported).
 - **Lightweight visitor client (`/chat` + `/widget.js`)**: zero-dependency floating bubble, iframe isolation, stateless JWT pass-through, read receipts, and 5-star CSAT ratings.
 - **Agent avatars**: upload custom avatars and independently control whether agent avatars are displayed; applies to both the workbench and visitor side.
+- **Bot avatars**: per-site bot avatar, defaulting to `public/waabot-128.webp`, with 5 bundled robot presets and custom upload; shown on bot messages in both the visitor chat and workbench.
 - **Chinese/English UI**: built-in lightweight i18n with no third-party libraries, automatically selected from cookie / `Accept-Language`, with a one-click switch in the top-right corner.
 
 ---
@@ -197,6 +198,8 @@ Rules:
 - The avatar URL is stored in `lc_agents.avatar_url` (`lc_agents.show_avatar` controls visibility). **An empty string means the default logo**, so existing agents automatically show the logo without a database migration;
 - Preset avatars are **bundled resources**, so they work out of the box. Regenerate with `node scripts/generate-avatars.mjs`.
 
+Bot avatars are configured separately per site in **Knowledge base**; the agent **Show agent avatar** toggle does not hide them (see [Section 8](#8-knowledge-base-qa-and-ai-support)).
+
 ---
 
 ## 5. Chinese/English Bilingual UI
@@ -273,6 +276,7 @@ Admin → **Knowledge base** maintains per-site knowledge bases and configures t
 - New conversations start with the bot; when AI is enabled it answers first, otherwise or when AI cannot answer, knowledge base matching is used.
 - If the bot cannot answer, it sends the fallback message with a **Talk to a human** button; visitors can also send "talk to a human / human agent" to trigger a handoff.
 - After human support ends, the visitor can switch back to the bot; bot messages do not count toward human unread counts and do not trigger IM notifications or offline tickets.
+- Bot avatar: defaults to `public/waabot-128.webp`, with 5 bundled presets (`public/avatars/bot-01..05.webp`) and custom upload. Configure it per site in the Knowledge base tab; it appears on bot messages in the visitor chat and workbench. Presets can be regenerated with `node scripts/generate-bot-avatars.mjs`.
 
 ### AI Model Answers (Optional)
 

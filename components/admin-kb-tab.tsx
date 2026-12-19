@@ -1,11 +1,17 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '@/components/i18n-provider';
 import { IconSparkles } from '@/components/icons';
 import type { SiteWidgetConfig } from '@/components/widget-appearance-editor';
 import { AdminAiConfigCard } from '@/components/admin-ai-config-card';
 import { AdminModal } from '@/components/admin-modal';
+import { withBase } from '@/lib/base-path';
+import {
+  BOT_AVATAR_PRESETS,
+  DEFAULT_BOT_AVATAR_URL,
+  resolveBotAvatarUrl,
+} from '@/lib/avatars';
 import {
   AI_KB_MAX_ENTRIES_PER_RUN,
   AI_KB_PROMPT_MAX_LEN,
@@ -53,14 +59,17 @@ export function AdminKbTab({
   notify: (msg: string) => void;
   onSaved: () => void;
 }) {
-  const { t, tApi } = useI18n();
+  const { t, tApi, locale } = useI18n();
   const [siteId, setSiteId] = useState(() => (sites[0] ? String(sites[0].id) : ''));
   const selected = sites.find((s) => String(s.id) === siteId);
 
   const [botEnabled, setBotEnabled] = useState(true);
   const [botName, setBotName] = useState('智能助手');
   const [botFallback, setBotFallback] = useState('');
+  const [botAvatarUrl, setBotAvatarUrl] = useState(DEFAULT_BOT_AVATAR_URL);
+  const [botAvatarUploading, setBotAvatarUploading] = useState(false);
   const [botSaving, setBotSaving] = useState(false);
+  const siteIdRef = useRef(siteId);
 
   const [entries, setEntries] = useState<KbEntry[]>([]);
   const [selectedKbIds, setSelectedKbIds] = useState<Set<number>>(new Set());
@@ -85,11 +94,16 @@ export function AdminKbTab({
   }, [siteId, sites]);
 
   useEffect(() => {
+    siteIdRef.current = siteId;
+  }, [siteId]);
+
+  useEffect(() => {
     const s = sites.find((x) => String(x.id) === siteId);
     if (s) {
       setBotEnabled(s.widgetConfig.botEnabled !== false);
       setBotName(s.widgetConfig.botName || '智能助手');
       setBotFallback(s.widgetConfig.botFallback || '');
+      setBotAvatarUrl(resolveBotAvatarUrl(s.widgetConfig.botAvatarUrl));
     }
     let cancelled = false;
     if (!siteId) {
@@ -217,6 +231,33 @@ export function AdminKbTab({
     }
   };
 
+  const uploadBotAvatar = async (file: File) => {
+    if (botAvatarUploading) return;
+    const targetSiteId = siteId;
+    setBotAvatarUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('kind', 'avatar');
+      const up = await fetch('/api/admin/upload', { method: 'POST', body: fd });
+      const uj = (await up.json().catch(() => ({}))) as {
+        ok: boolean;
+        error?: string;
+        data?: { url?: string };
+      };
+      if (!uj.ok || !uj.data?.url) {
+        notify(uj.error ? tApi(uj.error) : t('头像上传失败'));
+        return;
+      }
+      // 上传期间切换了站点时，不要把旧站点的上传结果写到新站点。
+      if (siteIdRef.current === targetSiteId) setBotAvatarUrl(uj.data.url);
+    } catch {
+      notify(t('头像上传失败'));
+    } finally {
+      setBotAvatarUploading(false);
+    }
+  };
+
   const saveBot = async () => {
     if (!selected) return;
     setBotSaving(true);
@@ -229,6 +270,7 @@ export function AdminKbTab({
             botEnabled,
             botName: botName.trim() || '智能助手',
             botFallback: botFallback.trim(),
+            botAvatarUrl: resolveBotAvatarUrl(botAvatarUrl),
           },
         }),
       });
@@ -411,6 +453,72 @@ export function AdminKbTab({
                 {t('启用机器人问答（新会话默认由机器人接待）')}
               </span>
             </label>
+          </div>
+        </div>
+        <div className="border-t border-slate-100 pt-3 text-xs" data-testid="kb-bot-avatar-section">
+          <div className="text-[11px] text-slate-500 mb-1.5">{t('机器人头像')}</div>
+          <div className="flex flex-wrap items-start gap-3">
+            <div
+              className="w-14 h-14 shrink-0 rounded-full overflow-hidden bg-slate-50 ring-1 ring-slate-200 shadow-sm"
+              data-testid="kb-bot-avatar-preview"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={withBase(resolveBotAvatarUrl(botAvatarUrl))}
+                alt={t('机器人头像')}
+                className="w-full h-full object-cover"
+                data-testid="kb-bot-avatar-preview-img"
+              />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                {BOT_AVATAR_PRESETS.map((preset, index) => {
+                  const active = resolveBotAvatarUrl(botAvatarUrl) === preset.url;
+                  const label = locale === 'en' ? preset.labelEn : preset.label;
+                  return (
+                    <button
+                      key={preset.url}
+                      type="button"
+                      title={label}
+                      aria-label={label}
+                      aria-pressed={active}
+                      disabled={botAvatarUploading}
+                      onClick={() => setBotAvatarUrl(preset.url)}
+                      className={`w-10 h-10 rounded-full overflow-hidden border-2 transition disabled:opacity-60 ${
+                        active ? 'border-blue-500 ring-2 ring-blue-100' : 'border-slate-200 hover:border-slate-400'
+                      }`}
+                      data-testid={`kb-bot-avatar-preset-${index}`}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={withBase(preset.url)} alt={label} className="w-full h-full object-cover" />
+                    </button>
+                  );
+                })}
+                <label
+                  title={t('自定义上传')}
+                  className={`w-10 h-10 rounded-full border-2 border-dashed border-slate-300 hover:border-blue-400 flex items-center justify-center text-slate-400 bg-white cursor-pointer select-none ${
+                    botAvatarUploading ? 'opacity-60 cursor-wait' : ''
+                  }`}
+                >
+                  <span className="text-lg leading-none">{botAvatarUploading ? '…' : '+'}</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    className="sr-only"
+                    disabled={botAvatarUploading}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (f) void uploadBotAvatar(f);
+                    }}
+                    data-testid="kb-bot-avatar-upload"
+                  />
+                </label>
+              </div>
+              <p className="text-[10px] text-slate-400 mt-1.5">
+                {t('机器人头像会显示在访客聊天窗和工作台；选择后点击「保存机器人设置」生效。')}
+              </p>
+            </div>
           </div>
         </div>
         <div className="text-xs">

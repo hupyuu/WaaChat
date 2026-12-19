@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { withBase } from '@/lib/base-path';
+import { resolveBotAvatarUrl } from '@/lib/avatars';
 import { useI18n } from '@/components/i18n-provider';
 import { EmojiPicker } from '@/components/emoji-picker';
 import { BrandLogo } from '@/components/brand-logo';
@@ -71,6 +72,7 @@ interface SessionData {
       botEnabled?: boolean;
       botName?: string;
       botFallback?: string;
+      botAvatarUrl?: string;
       headerStyle?: 'gradient' | 'solid';
       showAgentAvatars?: boolean;
       brandPoweredBy?: boolean;
@@ -1104,6 +1106,7 @@ function ChatInner() {
             m.source === 'web' &&
             String(m.senderId ?? '') === String(session?.visitor.id ?? '');
 
+          const isBot = m.senderType === 'bot';
           return (
             <div
               key={m.id}
@@ -1113,8 +1116,8 @@ function ChatInner() {
               {!isVisitor && (
                 <AgentAvatar
                   name={m.senderName}
-                  url={m.senderAvatarUrl}
-                  show={m.senderShowAvatar !== false}
+                  url={isBot ? resolveBotAvatarUrl(session?.site.widgetConfig.botAvatarUrl) : m.senderAvatarUrl}
+                  show={isBot || m.senderShowAvatar !== false}
                   size={26}
                 />
               )}
@@ -1122,7 +1125,7 @@ function ChatInner() {
               <div className="text-[11px] text-slate-400 mb-1 px-1 flex items-center gap-1">
                 <span>
                   {isVisitor ? t('我') : m.senderName}
-                  {m.senderType === 'bot' && (
+                  {isBot && (
                     <span className="ml-1 px-1 py-[1px] rounded bg-blue-50 text-blue-600 text-[10px] align-middle">
                       {t('机器人')}
                     </span>

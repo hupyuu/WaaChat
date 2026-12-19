@@ -480,6 +480,9 @@ export const adminEn: Dictionary = {
   '知识库问答': 'Knowledge base',
   '知识库问答机器人': 'Knowledge base Q&A bot',
   '机器人名称': 'Bot name',
+  '机器人头像': 'Bot avatar',
+  '机器人头像会显示在访客聊天窗和工作台；选择后点击「保存机器人设置」生效。':
+    'The bot avatar is shown in the visitor chat window and agent workbench. Select one, then click "Save bot settings" to apply it.',
   '运行方式': 'Mode',
   '启用机器人问答（新会话默认由机器人接待）': 'Enable bot Q&A (new conversations start with the bot)',
   '兜底回复（未命中知识库时）': 'Fallback reply (when no knowledge entry matches)',
