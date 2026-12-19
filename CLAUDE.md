@@ -623,6 +623,9 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
   `max-w-full`，限宽只留外层）。同理 `/desk` 用 `w-full` 外层 + 气泡单层 `max-w-[75%]`，别再加。
 - ⚠️ `/chat` 输入框是 `rows={1}` 的单行高度，**placeholder 必须能一行放下**（中文 ≤ 8 字、英文 ≤ ~15 字符，
   窄屏 320px 时输入区只剩 ~110px）：完整提示放 `title`；长 placeholder 会被裁掉半截（已踩过）。
+- ⚠️ `/chat` 发送消息时要在**发请求前立即清空输入框**（AI / 机器人回复可能要数秒）；成功后**不要**再 `setText('')`，
+  否则会抹掉等待期间新输入的内容。发送失败时只在输入框仍为空才恢复原草稿（`draftBeforeSend`）；`reportTyping('')`
+  也跟着立即调用，避免工作台长时间显示旧的「正在输入」。
 - **挂件「显示页面」规则**：`lc_sites.widget_config_json.displayRules = { mode: 'all' | 'include' | 'exclude', patterns: string[] }`
   （默认 `all`，不用迁移）。后台在「接入站点 → 挂件外观」里编辑（`wa-display-mode-<siteKey>` /
   `wa-display-patterns-<siteKey>`），保存走现有 `PATCH /api/admin/sites/[id]` 的 `widgetConfig`，

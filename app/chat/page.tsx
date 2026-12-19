@@ -434,7 +434,11 @@ function ChatInner() {
   const sendMessage = async (content: string, attachments: Attachment[] = []) => {
     if (!session || sending) return;
     if (!content.trim() && attachments.length === 0) return;
+    const draftBeforeSend = text;
     setSending(true);
+    // 先清空输入框再发请求：机器人 / AI 回复可能耗时数秒，不能让已发送的文字一直留在输入框里
+    setText('');
+    reportTyping('');
     try {
       const res = await fetch(`/api/chat/conversations/${session.conversation.id}/messages`, {
         method: 'POST',
@@ -477,10 +481,10 @@ function ChatInner() {
         setMessages((prev) => (prev.some((x) => x.id === extra.id) ? prev : [...prev, extra]));
       }
       if (d?.botMessage || d?.handoffMessage || d?.handoff) scrollToBottom();
-      setText('');
-      reportTyping('');
     } catch (e) {
       setError(e instanceof Error ? e.message : t('发送失败'));
+      // 发送失败时恢复草稿；若用户已重新输入新内容则不要覆盖
+      setText((prev) => (prev ? prev : draftBeforeSend));
     } finally {
       setSending(false);
     }
