@@ -387,7 +387,7 @@ export function AdminKbTab({
 
       {aiModalOpen && (
         <AdminModal
-          title={t('AI添加知识库')}
+          title={t('AI添加')}
           onClose={closeAiModal}
           size="lg"
           testId="kb-ai-modal"
@@ -582,7 +582,7 @@ export function AdminKbTab({
                 data-testid="open-kb-ai-modal"
               >
                 <IconSparkles size={14} />
-                {t('AI添加知识库')}
+                {t('AI添加')}
               </button>
               <button
                 type="button"

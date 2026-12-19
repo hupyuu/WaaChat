@@ -503,7 +503,7 @@ export const adminEn: Dictionary = {
   '知识库条目': 'Knowledge entries',
   '暂无知识库条目': 'No knowledge entries yet',
   '确定删除知识库条目「{question}」？': 'Delete knowledge entry "{question}"?',
-  'AI添加知识库': 'AI Add to Knowledge Base',
+  'AI添加': 'AI Add',
   'AI 会读取提示词中的网站内容，生成客服问答知识库并自动添加。会自动跳过与现有知识库重复的内容，每次最多添加 {max} 条。':
     'AI reads the website in the prompt, generates customer-support Q&A entries, and adds them automatically. Existing duplicates are skipped. At most {max} entries per run.',
   '提示词': 'Prompt',

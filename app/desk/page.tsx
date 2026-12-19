@@ -2520,7 +2520,7 @@ function DeskInner() {
             }`}
           >
             <span className={`w-1.5 h-1.5 rounded-full ${sseConnected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
-            {sseConnected ? t('● 实时已连接') : t('○ 重连中…')}
+            {sseConnected ? t('实时已连接') : t('重连中…')}
           </span>
         </div>
         <div className="flex items-center gap-2.5 text-xs">

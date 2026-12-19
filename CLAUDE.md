@@ -639,8 +639,8 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
 
 ## 11.10 AI 添加知识库（2026-12-19 追加、已交付、已部署、已验收）
 
-- 后台「知识库问答 → 知识库条目」工具栏新增 `open-kb-ai-modal`「AI添加知识库」；弹窗
-  `kb-ai-modal`：`kb-ai-prompt`（默认提示词见常量）、`kb-ai-submit`、`kb-ai-result`、`kb-ai-error`。
+- 后台「知识库问答 → 知识库条目」工具栏新增 `open-kb-ai-modal`「AI添加」；弹窗
+  `kb-ai-modal`（标题同为「AI添加」）：`kb-ai-prompt`（默认提示词见常量）、`kb-ai-submit`、`kb-ai-result`、`kb-ai-error`。
   默认提示词 =「我的网站是***，请读取网站信息帮我生成客服用的问答知识库，用于AI机器人给客户解答」，
   用户把 `***` 替换成网站地址；提交后自动读取网站、生成并写入，结果区显示生成/新增/跳过重复/无效/页数。
 - 共享常量 `lib/kb-ai-shared.ts`（客户端可安全 import）：`AI_KB_MAX_ENTRIES_PER_RUN=100`、
@@ -679,7 +679,7 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
 - 知识库问答 tab 的 AI 卡片：`ai-config-card` `ai-enabled` `ai-base-url` `ai-model` `ai-api-key` `ai-clear-key`
   `ai-timeout` `ai-system-prompt` `ai-save` `ai-test`；V1.9 新增 `ai-daily-limit`、提示词弹窗
   `ai-prompt-help` / `ai-prompt-modal` / `ai-prompt-textarea` / `ai-prompt-reset` / `ai-prompt-save`。
-- 知识库「AI添加知识库」：`open-kb-ai-modal` / `kb-ai-modal` / `kb-ai-prompt` / `kb-ai-submit` /
+- 知识库「AI添加」：`open-kb-ai-modal` / `kb-ai-modal` / `kb-ai-prompt` / `kb-ai-submit` /
   `kb-ai-result` / `kb-ai-error`；默认提示词含 `***`，验收时要替换成可访问的网站 URL。
 - `/admin`「客服账号」行：`agent-name-<id>` / `edit-agent-name-<id>` / `agent-name-input-<id>` / `agent-name-save-<id>`。
 - `/admin`：tab `channels | sites | agents | canned | triggers | products | kb`，**默认 `channels`**；主内容区为
@@ -700,6 +700,8 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
   `ticket-open-conversation` `ticket-status-select` `ticket-priority-select` `ticket-assignee-select`
   `ticket-note-input` `ticket-note-submit` `ticket-count-all` `ticket-count-open` `convert-to-ticket`。
   工单面板根节点是 `div[role="dialog"][aria-label="工单"]`，关闭按钮 `aria-label="关闭工单面板"`。
+- 工作台顶栏实时状态徽章内已有一个 `span` 圆点（连接绿 / 重连黄），文案只写「实时已连接」/「重连中…」；
+  **不要**再在翻译 key 里加 `●` / `○`，否则会出现两个点（2026-12-19 晚已按用户要求去掉多余字符）。
 - 后台 `PATCH /api/admin/sites/[id]` 用**显式字段列表**（不要 `...body` 展开），`businessHours` 走 `validateBusinessHours`。
 - ⚠️ **限宽只能套一层百分比**：`/chat` 的消息列 `flex flex-col max-w-[82%]` 的宽度是「内容决定」的，
   气泡上再写一层 `max-w-[82%]` 会按 0.82×0.82 二次压缩 —— 4 个汉字的气泡被压成 2 行（已踩过，现气泡用

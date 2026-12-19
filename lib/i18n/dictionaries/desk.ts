@@ -202,8 +202,8 @@ export const deskEn: Dictionary = {
   // ------------------------------------------------------------------
   // 顶栏
   // ------------------------------------------------------------------
-  '● 实时已连接': '● Live connected',
-  '○ 重连中…': '○ Reconnecting…',
+  '实时已连接': 'Live connected',
+  '重连中…': 'Reconnecting…',
   '当前接待中的会话数 / 接待上限': 'Active conversations / concurrent chat limit',
   '接待中 {open}/{max}': 'In chat {open}/{max}',
   '🟢 在线': '🟢 Online',
