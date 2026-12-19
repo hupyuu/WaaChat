@@ -15,6 +15,7 @@ import {
 } from './repos/conversations';
 import { listKbEntries } from './repos/kb';
 import { getSiteAiConfigRuntime } from './repos/ai-config';
+import { releaseAiIpQuota, reserveAiIpQuota } from './repos/ai-usage';
 import { generateAiReply } from './ai';
 import { getQueueInfo, triggerRoutingSweep, type QueueInfo } from './repos/routing';
 import { getSiteById, type SiteRecord } from './repos/sites';
@@ -60,19 +61,46 @@ async function addBotMessage(
  * 知识库问答：命中 → 返回对应答案；未命中 → 站点配置的兜底文案（默认提示可转人工）。
  * 机器人接待期间不写工作台未读、不通知 IM 通道、不跑自动分配 / 离线工单。
  */
-export async function produceBotReply(site: SiteRecord, conversationId: number, text: string): Promise<MessageRecord> {
+export async function produceBotReply(
+  site: SiteRecord,
+  conversationId: number,
+  text: string,
+  clientIp?: string,
+): Promise<MessageRecord> {
   const entries = await listKbEntries(site.id, { activeOnly: true });
 
   // 批次 G：站点启用 AI 模型时优先由 AI 生成回答（知识库作为参考资料）
   const aiConfig = await getSiteAiConfigRuntime(site.id);
   if (aiConfig.enabled) {
+    // V1.9：单个 IP 每日 AI 回答上限（按站点 + IP + 当天统计）；超限直接回退知识库
+    let allowed = true;
+    let reserved = false;
     try {
-      const ai = await generateAiReply({ site, conversationId, text, config: aiConfig, entries });
-      if (ai.kind === 'answer' && ai.text) return addBotMessage(site, conversationId, ai.text);
-      // 模型明确表示答不了（[[TRANSFER]]）→ 继续走下方知识库匹配 / 兜底 + 转人工链接
+      reserved = await reserveAiIpQuota(site.id, clientIp || '', aiConfig.dailyLimitPerIp);
+      allowed = reserved;
     } catch (err) {
-      // AI 调用失败 / 超时 / 未配置好：静默回退到知识库关键词匹配
-      console.error('[waachat] AI reply failed:', err instanceof Error ? err.message : err);
+      // 用量统计失败不阻断聊天（放行，继续走 AI）
+      console.error('[waachat] AI quota check failed:', err instanceof Error ? err.message : err);
+    }
+    if (allowed) {
+      try {
+        const ai = await generateAiReply({ site, conversationId, text, config: aiConfig, entries });
+        if (ai.kind === 'answer' && ai.text) return addBotMessage(site, conversationId, ai.text);
+        // 模型明确表示答不了（[[TRANSFER]]）→ 继续走下方知识库匹配 / 兜底 + 转人工链接
+      } catch (err) {
+        if (reserved) {
+          try {
+            await releaseAiIpQuota(site.id, clientIp || '');
+          } catch (releaseErr) {
+            console.error(
+              '[waachat] AI quota release failed:',
+              releaseErr instanceof Error ? releaseErr.message : releaseErr,
+            );
+          }
+        }
+        // AI 调用失败 / 超时 / 未配置好：静默回退到知识库关键词匹配
+        console.error('[waachat] AI reply failed:', err instanceof Error ? err.message : err);
+      }
     }
   }
 

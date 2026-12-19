@@ -103,6 +103,8 @@ export async function createAgent(input: {
   if (input.password.length < 6) {
     throw new Error('密码至少 6 位');
   }
+  const displayName = input.displayName.trim() || username;
+  if (displayName.length > 64) throw new Error('客服昵称不能超过 64 字');
   const existing = await queryOne<{ id: number }>('SELECT id FROM lc_agents WHERE username = ? LIMIT 1', [username]);
   if (existing) throw new Error('用户名已存在');
 
@@ -112,7 +114,7 @@ export async function createAgent(input: {
     [
       username,
       hashPassword(input.password),
-      input.displayName.trim() || username,
+      displayName,
       input.role,
       input.maxConcurrentChats ?? 10,
       (input.avatarUrl || '').trim(),
@@ -144,8 +146,11 @@ export async function updateAgent(
   const sets: string[] = [];
   const params: (string | number)[] = [];
   if (input.displayName !== undefined) {
+    const displayName = input.displayName.trim();
+    if (!displayName) throw new Error('客服昵称不能为空');
+    if (displayName.length > 64) throw new Error('客服昵称不能超过 64 字');
     sets.push('display_name = ?');
-    params.push(input.displayName.trim());
+    params.push(displayName);
   }
   if (input.role !== undefined) {
     sets.push('role = ?');

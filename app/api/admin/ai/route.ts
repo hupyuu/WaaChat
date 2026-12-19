@@ -1,6 +1,10 @@
 import { requireAdmin } from '@/lib/auth';
 import { fail, handleApiError, ok } from '@/lib/http';
-import { getSiteAiConfigAdmin, upsertSiteAiConfig } from '@/lib/repos/ai-config';
+import {
+  DEFAULT_AI_DAILY_LIMIT_PER_IP,
+  getSiteAiConfigAdmin,
+  upsertSiteAiConfig,
+} from '@/lib/repos/ai-config';
 import { getSiteById } from '@/lib/repos/sites';
 
 async function requireSiteId(raw: unknown): Promise<number> {
@@ -34,6 +38,7 @@ export async function PATCH(req: Request) {
       clearApiKey?: boolean;
       systemPrompt?: string;
       timeoutSec?: number;
+      dailyLimitPerIp?: number | string;
     };
     const siteId = await requireSiteId(body.siteId);
     const config = await upsertSiteAiConfig({
@@ -43,6 +48,10 @@ export async function PATCH(req: Request) {
       model: typeof body.model === 'string' ? body.model : '',
       systemPrompt: typeof body.systemPrompt === 'string' ? body.systemPrompt : '',
       timeoutSec: body.timeoutSec === undefined ? 20 : Number(body.timeoutSec),
+      dailyLimitPerIp:
+        body.dailyLimitPerIp === undefined || body.dailyLimitPerIp === null
+          ? DEFAULT_AI_DAILY_LIMIT_PER_IP
+          : Number(body.dailyLimitPerIp),
       apiKey: typeof body.apiKey === 'string' ? body.apiKey : '',
       clearApiKey: body.clearApiKey === true,
     });

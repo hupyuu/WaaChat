@@ -384,6 +384,9 @@ export default function AdminPage() {
   const [agents, setAgents] = useState<AgentItem[]>([]);
   /** V1.7：当前展开头像选择器的客服 id（null = 都收起） */
   const [avatarPicker, setAvatarPicker] = useState<number | null>(null);
+  /** V1.9：正在编辑显示昵称的客服 id（含超级管理员 owner） */
+  const [editingAgentId, setEditingAgentId] = useState<number | null>(null);
+  const [editingAgentName, setEditingAgentName] = useState('');
   const [canned, setCanned] = useState<CannedItem[]>([]);
   const [tags, setTags] = useState<TagItem[]>([]);
   const [triggers, setTriggers] = useState<TriggerItem[]>([]);
@@ -640,16 +643,34 @@ export default function AdminPage() {
   };
 
   /** V1.6：通用 PATCH 客服属性（头像 / 显示头像开关等） */
-  const patchAgent = async (id: number, patch: Record<string, unknown>, okMsg: string) => {
+  const patchAgent = async (id: number, patch: Record<string, unknown>, okMsg: string): Promise<boolean> => {
     const res = await fetch(`/api/admin/agents/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
     });
     const j = (await res.json()) as { ok: boolean; error?: string };
-    if (!j.ok) return notify(j.error ? tApi(j.error) : t('更新失败'));
+    if (!j.ok) {
+      notify(j.error ? tApi(j.error) : t('更新失败'));
+      return false;
+    }
     notify(t(okMsg));
     void loadAll();
+    return true;
+  };
+
+  /** V1.9：修改客服显示昵称（owner 超级管理员同样可改） */
+  const saveAgentDisplayName = async (id: number) => {
+    const name = editingAgentName.trim();
+    if (!name) {
+      notify(t('客服昵称不能为空'));
+      return;
+    }
+    const ok = await patchAgent(id, { displayName: name }, '客服昵称已更新');
+    if (ok) {
+      setEditingAgentId(null);
+      setEditingAgentName('');
+    }
   };
 
   /** V1.6：上传客服头像（走后台专用上传接口，需要管理员登录） */
@@ -1245,9 +1266,61 @@ window.WaaChat?.trackGoal({ name: 'purchase', orderId: 'ORD-1001', amount: 299, 
                       className="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0 bg-white"
                     />
                     <div className="min-w-0">
-                    <div className="font-medium text-slate-900">
-                      {a.displayName} <span className="text-xs text-slate-400">(@{a.username})</span>
-                    </div>
+                    {editingAgentId === a.id ? (
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <input
+                          className="w-40 border border-slate-200 rounded-lg px-2 py-1 text-sm"
+                          value={editingAgentName}
+                          maxLength={64}
+                          autoFocus
+                          onChange={(e) => setEditingAgentName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') void saveAgentDisplayName(a.id);
+                            if (e.key === 'Escape') {
+                              setEditingAgentId(null);
+                              setEditingAgentName('');
+                            }
+                          }}
+                          aria-label={t('客服昵称')}
+                          data-testid={`agent-name-input-${a.id}`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void saveAgentDisplayName(a.id)}
+                          className="text-xs px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white"
+                          data-testid={`agent-name-save-${a.id}`}
+                        >
+                          {t('保存')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingAgentId(null);
+                            setEditingAgentName('');
+                          }}
+                          className="text-xs px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
+                        >
+                          {t('取消')}
+                        </button>
+                        <span className="text-xs text-slate-400">(@{a.username})</span>
+                      </div>
+                    ) : (
+                      <div className="font-medium text-slate-900 flex items-center gap-2 flex-wrap">
+                        <span data-testid={`agent-name-${a.id}`}>{a.displayName}</span>
+                        <span className="text-xs text-slate-400">(@{a.username})</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingAgentId(a.id);
+                            setEditingAgentName(a.displayName);
+                          }}
+                          className="text-[11px] px-2 py-0.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-blue-600"
+                          data-testid={`edit-agent-name-${a.id}`}
+                        >
+                          {t('编辑昵称')}
+                        </button>
+                      </div>
+                    )}
                     <div className="text-xs text-slate-500">
                       {t('角色：{role} · 状态：{status} · {active}', {
                         role: a.role,

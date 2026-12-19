@@ -3,10 +3,11 @@
 > 本文件是**给 AI 助手的工作备忘录**：只记录「踩过坑才知道」的约定和当前真实状态。
 > 改代码前先读一遍；本文件没写的，说明还不重要。
 >
-> 最后更新：2026-12-18 · 对应版本：**V1.0 + V1.5 批次 1–7 + V1.6 + V1.7 + V1.8 全部已交付并部署**
+> 最后更新：2026-12-19 · 对应版本：**V1.0 + V1.5 批次 1–7 + V1.6 + V1.7 + V1.8 + V1.9 全部已交付并部署**
 > （V1.6 = 安装向导 / LOGO / 客服头像 / Context 图片 / 中英双语 / 子路径迁移到 /waachat；
 >  V1.7 = 客服头像预设（默认 = 本站 LOGO + 备用 + 自定义上传）/ nginx 前缀根重定向修复；
->  V1.8 = 预设头像升级为 15 个角色（分男女 / 装扮 / 发型，中英双语名））
+>  V1.8 = 预设头像升级为 15 个角色（分男女 / 装扮 / 发型，中英双语名）；
+>  V1.9 = AI 单 IP 每日限额 / 系统默认提示词弹窗 / 客服昵称（含 owner）可编辑）
 
 ---
 
@@ -581,6 +582,23 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
 
 ---
 
+## 11.8 V1.9（AI IP 每日限额 / 默认提示词弹窗 / 管理员昵称编辑）
+
+- **AI 单 IP 每日限额**：`lc_site_ai_configs.daily_limit_per_ip`（迁移 `20261219_ai_daily_limit_per_ip`，默认 **50**，
+  `0` = 不限制；后台 `ai-daily-limit`）。用量落新表 `lc_site_ai_ip_usage`（`site_id + ip + stat_date` 主键，
+  `stat_date` 用 MySQL `CURDATE()`，即 +08 当天）。`lib/repos/ai-usage.ts` 的 `reserveAiIpQuota` 在调 AI 前用事务
+  + 行锁原子占位，`produceBotReply` 在 AI 异常时 `releaseAiIpQuota` 回滚；**超限不动 AI，自动回退知识库匹配 / 兜底**。
+  IP 来自 `X-Forwarded-For` 第一个（`clientIpFromHeaders`；nginx 用 `$proxy_add_x_forwarded_for` 追加）；拿不到时用 `unknown`。
+- **默认提示词弹窗**：默认模板常量移到 `lib/ai-defaults.ts`（客户端可安全 import，别从 `lib/ai.ts` 引）。
+  系统提示词 label 右侧 `ai-prompt-help` → 弹窗 `ai-prompt-modal` 展示系统默认提示词
+  （`ai-prompt-textarea` / `ai-prompt-reset` / `ai-prompt-save`），可编辑后保存为站点自定义提示词；
+  与默认模板完全一致时仍存空串（保留「留空 = 跟随默认」）。知识库和 `[[TRANSFER]]` 约定仍由系统自动追加。
+- **客服昵称可编辑（含 owner 超级管理员 @admin）**：后台「客服账号」列表每行 `edit-agent-name-<id>` →
+  `agent-name-input-<id>` 内联编辑 + `agent-name-save-<id>`；服务端 `updateAgent` 校验非空且 ≤64 字
+  （`客服昵称不能为空` / `客服昵称不能超过 64 字`），owner 不再例外。
+
+---
+
 ## 12. 前端页面与 testid
 
 - `/chat`（访客）：`offline-banner` `open-offline-form` `offline-content` `offline-name` `offline-phone`
@@ -588,7 +606,9 @@ SSE 端点：`/api/stream/desk`、`/api/stream/chat/[id]`、`/api/stream/visitor
 - 批次 F 机器人 UI：兜底回复里的转人工链接 `bot-handoff-link`；人工模式条 `human-mode-bar` + `resume-bot`
   （结束人工客服回机器人）。**没有**常驻的 `bot-mode-bar` / `handoff-to-human`（转人工按钮只在兜底回复里出现）。
 - 知识库问答 tab 的 AI 卡片：`ai-config-card` `ai-enabled` `ai-base-url` `ai-model` `ai-api-key` `ai-clear-key`
-  `ai-timeout` `ai-system-prompt` `ai-save` `ai-test`。
+  `ai-timeout` `ai-system-prompt` `ai-save` `ai-test`；V1.9 新增 `ai-daily-limit`、提示词弹窗
+  `ai-prompt-help` / `ai-prompt-modal` / `ai-prompt-textarea` / `ai-prompt-reset` / `ai-prompt-save`。
+- `/admin`「客服账号」行：`agent-name-<id>` / `edit-agent-name-<id>` / `agent-name-input-<id>` / `agent-name-save-<id>`。
 - `/admin`：tab `channels | sites | agents | canned | triggers | products | kb`，**默认 `channels`**（营业时间编辑器在「接入站点」里，
   验收要先点 `getByRole('button', { name: /接入站点/ })`）；`business-hours-<siteKey>` `bh-enabled-<siteKey>`
   `bh-timezone-<siteKey>` `bh-day-<key>-<siteKey>` `bh-start-<key>-<siteKey>` `bh-end-<key>-<siteKey>`

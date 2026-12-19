@@ -12,6 +12,7 @@ import { handleOfflineCapture } from '@/lib/offline';
 import { getSiteById } from '@/lib/repos/sites';
 import { isHumanTransferRequest } from '@/lib/bot-match';
 import { produceBotReply, transferBotToHuman } from '@/lib/bot';
+import { clientIpFromHeaders } from '@/lib/user-agent';
 
 export async function OPTIONS(req: Request) {
   return new Response(null, { status: 204, headers: corsHeaders(req.headers.get('origin')) });
@@ -87,7 +88,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         );
       }
 
-      const botMessage = await produceBotReply(site, conv.id, content);
+      const botMessage = await produceBotReply(site, conv.id, content, clientIpFromHeaders(req.headers));
       const queue = await getQueueInfo(conv.id, conv.siteId);
       return ok({ message, botMessage, queue, offline: false, ticket: null }, 201, headers);
     }

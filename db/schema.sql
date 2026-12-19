@@ -346,8 +346,20 @@ CREATE TABLE IF NOT EXISTS lc_site_ai_configs (
   api_key_enc TEXT NULL,
   system_prompt TEXT NULL,
   timeout_sec INT UNSIGNED NOT NULL DEFAULT 20,
+  daily_limit_per_ip INT UNSIGNED NOT NULL DEFAULT 50,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (site_id),
   CONSTRAINT fk_ai_site FOREIGN KEY (site_id) REFERENCES lc_sites(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lc_site_ai_ip_usage (
+  site_id BIGINT UNSIGNED NOT NULL,
+  ip VARCHAR(64) NOT NULL,
+  stat_date DATE NOT NULL,
+  used_count INT UNSIGNED NOT NULL DEFAULT 0,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (site_id, ip, stat_date),
+  KEY idx_ai_ip_usage_date (stat_date),
+  CONSTRAINT fk_ai_ip_usage_site FOREIGN KEY (site_id) REFERENCES lc_sites(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

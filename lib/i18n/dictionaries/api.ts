@@ -83,6 +83,8 @@ export const apiEn: Dictionary = {
     'The username must be 3-40 characters of letters, digits, _ or -',
   '用户名已存在': 'This username already exists',
   '密码至少 6 位': 'The password must be at least 6 characters',
+  '客服昵称不能为空': 'Agent display name cannot be empty',
+  '客服昵称不能超过 64 字': 'Agent display name cannot exceed 64 characters',
   '创建客服失败': 'Failed to create the agent',
 
   // ── 站点 / 触发器 ─────────────────────────────────────────────
@@ -258,6 +260,8 @@ export const apiEn: Dictionary = {
   '模型名称不能超过 128 字符': 'The model name cannot exceed 128 characters',
   '超时时间须为 3–60 秒': 'Timeout must be between 3 and 60 seconds',
   '系统提示词不能超过 4000 字': 'The system prompt cannot exceed 4000 characters',
+  '单 IP 每日 AI 回答上限须为 0–100000 的整数':
+    'The daily AI reply limit per IP must be an integer between 0 and 100000',
   'API Key 不能超过 512 字符': 'The API Key cannot exceed 512 characters',
   'AI 接口请求超时': 'AI API request timed out',
   'AI 接口请求失败': 'AI API request failed',

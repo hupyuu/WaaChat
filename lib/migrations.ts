@@ -103,6 +103,12 @@ export const COLUMN_MIGRATIONS: ColumnMigration[] = [
     column: 'human_handoff_at',
     ddl: 'ADD COLUMN `human_handoff_at` DATETIME NULL',
   },
+  {
+    name: '20261219_ai_daily_limit_per_ip',
+    table: 'lc_site_ai_configs',
+    column: 'daily_limit_per_ip',
+    ddl: 'ADD COLUMN `daily_limit_per_ip` INT UNSIGNED NOT NULL DEFAULT 50 AFTER `timeout_sec`',
+  },
 ];
 
 export const INDEX_MIGRATIONS: IndexMigration[] = [

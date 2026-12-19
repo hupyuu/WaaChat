@@ -157,6 +157,8 @@ export const adminEn: Dictionary = {
   '接待上限': 'Chat limit',
   '接待上限已更新': 'Chat limit updated',
   '更新失败': 'Failed to update',
+  '编辑昵称': 'Edit name',
+  '客服昵称已更新': 'Agent name updated',
 
   // ── 快捷话术与标签 ───────────────────────────────────────────
   '快捷话术（工作台输入 / 触发）': 'Canned replies (workspace input / triggers)',
@@ -490,4 +492,17 @@ export const adminEn: Dictionary = {
   'AI 配置加载失败': 'Failed to load AI settings',
   'AI 连接正常': 'AI connection OK',
   'AI 连接失败': 'AI connection failed',
+  '单 IP 每日 AI 回答上限': 'Daily AI reply limit per IP',
+  '按站点统计单个 IP 每日调用 AI 的次数，0 表示不限制；超过上限会自动回退到知识库匹配。':
+    'Counts AI calls per IP per day for this site; 0 means unlimited. Once the limit is reached, replies fall back to knowledge-base matching.',
+  '查看系统默认提示词': 'View the default system prompt',
+  '系统提示词': 'System prompt',
+  '恢复默认': 'Restore default',
+  '保存并应用': 'Save and apply',
+  '留空时使用系统默认提示词；下方为系统默认提示词，可直接编辑并保存为自定义提示词。':
+    'Leave blank to use the default system prompt. The default prompt is shown below; edit it and save to use it as a custom prompt.',
+  '当前已使用自定义提示词；此处显示系统默认提示词，保存后会覆盖为新的自定义提示词。':
+    'A custom prompt is currently in use; the default prompt is shown here. Saving will replace it with the edited custom prompt.',
+  '支持 {siteName} / {botName} 占位符；知识库内容和转人工约定由系统自动追加，无需在提示词中重复。':
+    'Supports the {siteName} / {botName} placeholders; knowledge base content and the transfer instruction are appended automatically, so they do not need to be repeated here.',
 };

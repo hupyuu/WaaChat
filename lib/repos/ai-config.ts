@@ -12,6 +12,9 @@ export const DEFAULT_AI_MODEL = 'gpt-4o-mini';
 export const DEFAULT_AI_TIMEOUT_SEC = 20;
 export const AI_TIMEOUT_MIN_SEC = 3;
 export const AI_TIMEOUT_MAX_SEC = 60;
+export const DEFAULT_AI_DAILY_LIMIT_PER_IP = 50;
+export const AI_DAILY_LIMIT_MIN = 0;
+export const AI_DAILY_LIMIT_MAX = 100000;
 export const AI_SYSTEM_PROMPT_MAX_LEN = 4000;
 export const AI_API_KEY_MAX_LEN = 512;
 export const AI_BASE_URL_MAX_LEN = 512;
@@ -26,6 +29,8 @@ export interface SiteAiConfigRuntime {
   apiKey: string;
   systemPrompt: string;
   timeoutSec: number;
+  /** 单个 IP 每日最多调用 AI 的次数（0 = 不限制） */
+  dailyLimitPerIp: number;
 }
 
 export interface SiteAiConfigAdmin {
@@ -36,6 +41,7 @@ export interface SiteAiConfigAdmin {
   hasApiKey: boolean;
   systemPrompt: string;
   timeoutSec: number;
+  dailyLimitPerIp: number;
 }
 
 interface AiConfigRow {
@@ -46,6 +52,7 @@ interface AiConfigRow {
   api_key_enc: string | null;
   system_prompt: string | null;
   timeout_sec: number;
+  daily_limit_per_ip: number | null;
 }
 
 function normalizeBaseUrl(raw: string): string {
@@ -81,6 +88,14 @@ export function normalizeAiTimeout(raw: unknown): number {
   return n;
 }
 
+export function normalizeAiDailyLimit(raw: unknown): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < AI_DAILY_LIMIT_MIN || n > AI_DAILY_LIMIT_MAX) {
+    throw new Error('单 IP 每日 AI 回答上限须为 0–100000 的整数');
+  }
+  return n;
+}
+
 function mapRow(row: AiConfigRow | null): SiteAiConfigRuntime {
   if (!row) {
     return {
@@ -91,6 +106,7 @@ function mapRow(row: AiConfigRow | null): SiteAiConfigRuntime {
       apiKey: '',
       systemPrompt: '',
       timeoutSec: DEFAULT_AI_TIMEOUT_SEC,
+      dailyLimitPerIp: DEFAULT_AI_DAILY_LIMIT_PER_IP,
     };
   }
   let apiKey = '';
@@ -109,12 +125,16 @@ function mapRow(row: AiConfigRow | null): SiteAiConfigRuntime {
     apiKey,
     systemPrompt: (row.system_prompt || '').trim(),
     timeoutSec: Number(row.timeout_sec) || DEFAULT_AI_TIMEOUT_SEC,
+    dailyLimitPerIp:
+      row.daily_limit_per_ip === null || row.daily_limit_per_ip === undefined
+        ? DEFAULT_AI_DAILY_LIMIT_PER_IP
+        : Number(row.daily_limit_per_ip),
   };
 }
 
 async function readRow(siteId: number): Promise<AiConfigRow | null> {
   return queryOne<AiConfigRow>(
-    'SELECT site_id, enabled, base_url, model, api_key_enc, system_prompt, timeout_sec FROM lc_site_ai_configs WHERE site_id = ? LIMIT 1',
+    'SELECT site_id, enabled, base_url, model, api_key_enc, system_prompt, timeout_sec, daily_limit_per_ip FROM lc_site_ai_configs WHERE site_id = ? LIMIT 1',
     [siteId],
   );
 }
@@ -137,6 +157,7 @@ export async function getSiteAiConfigAdmin(siteId: number): Promise<SiteAiConfig
     hasApiKey: Boolean(cfg.apiKey),
     systemPrompt: cfg.systemPrompt,
     timeoutSec: cfg.timeoutSec,
+    dailyLimitPerIp: cfg.dailyLimitPerIp,
   };
 }
 
@@ -147,6 +168,7 @@ export async function upsertSiteAiConfig(input: {
   model: string;
   systemPrompt: string;
   timeoutSec: number;
+  dailyLimitPerIp?: number;
   /** 新填写的 API Key；空 = 保持原值（除非 clearApiKey） */
   apiKey?: string;
   clearApiKey?: boolean;
@@ -155,6 +177,7 @@ export async function upsertSiteAiConfig(input: {
   const baseUrl = validateAiBaseUrl(input.baseUrl ?? '');
   const model = normalizeAiModel(input.model ?? '');
   const timeoutSec = normalizeAiTimeout(input.timeoutSec ?? DEFAULT_AI_TIMEOUT_SEC);
+  const dailyLimitPerIp = normalizeAiDailyLimit(input.dailyLimitPerIp ?? DEFAULT_AI_DAILY_LIMIT_PER_IP);
   const systemPrompt = String(input.systemPrompt ?? '').trim();
   if (systemPrompt.length > AI_SYSTEM_PROMPT_MAX_LEN) throw new Error('系统提示词不能超过 4000 字');
 
@@ -168,16 +191,17 @@ export async function upsertSiteAiConfig(input: {
   if (input.enabled && !apiKeyEnc) throw new Error('启用 AI 回答前请填写 API Key');
 
   await execute(
-    `INSERT INTO lc_site_ai_configs (site_id, enabled, base_url, model, api_key_enc, system_prompt, timeout_sec)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO lc_site_ai_configs (site_id, enabled, base_url, model, api_key_enc, system_prompt, timeout_sec, daily_limit_per_ip)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE
        enabled = VALUES(enabled),
        base_url = VALUES(base_url),
        model = VALUES(model),
        api_key_enc = VALUES(api_key_enc),
        system_prompt = VALUES(system_prompt),
-       timeout_sec = VALUES(timeout_sec)`,
-    [input.siteId, input.enabled ? 1 : 0, baseUrl, model, apiKeyEnc, systemPrompt, timeoutSec],
+       timeout_sec = VALUES(timeout_sec),
+       daily_limit_per_ip = VALUES(daily_limit_per_ip)`,
+    [input.siteId, input.enabled ? 1 : 0, baseUrl, model, apiKeyEnc, systemPrompt, timeoutSec, dailyLimitPerIp],
   );
   return getSiteAiConfigAdmin(input.siteId);
 }

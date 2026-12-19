@@ -7,6 +7,9 @@ import {
 } from './repos/ai-config';
 import type { KbEntryRecord } from './repos/kb';
 import type { SiteRecord } from './repos/sites';
+import { AI_TRANSFER_MARKER, DEFAULT_AI_SYSTEM_PROMPT } from './ai-defaults';
+
+export { AI_TRANSFER_MARKER, DEFAULT_AI_SYSTEM_PROMPT } from './ai-defaults';
 
 /**
  * AI 模型回答（批次 G）—— OpenAI 兼容 /chat/completions。
@@ -17,10 +20,6 @@ import type { SiteRecord } from './repos/sites';
  *  - 模型答不出来时输出 `[[TRANSFER]]`，上层会改回「兜底回复 + 转人工链接」；
  *  - API 调用失败 / 超时 / 空内容 → 抛错，上层回退到知识库关键词匹配。
  */
-
-export const AI_TRANSFER_MARKER = '[[TRANSFER]]';
-export const DEFAULT_AI_SYSTEM_PROMPT =
-  '你是「{siteName}」的在线客服智能助手「{botName}」。请使用与访客相同的语言，简洁、友好、准确地回答问题。\n回答时优先参考下方的「知识库」内容；不要编造知识库中没有的政策、价格、订单或退款承诺。';
 
 const AI_MAX_REPLY_CHARS = 4000;
 const AI_MAX_KB_CHARS = 4000;
